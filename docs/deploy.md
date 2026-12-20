@@ -8,7 +8,10 @@ Postgres 13 and nginx.
 - A DNS record for `ledger.example.com` pointing at the server.
 - A Mailgun sending domain and API key.
 - A private Cloudflare R2 bucket and an API token limited to it (Object Read & Write).
-- Port 8080 free on the server (`ss -ltn`). If not, change `PORT` and `deploy/nginx.conf`.
+- Port 8090 free on the server (`ss -ltn`). If not, change `PORT` and `deploy/nginx.conf`.
+
+First deploy: after the code and `.env` are on the server, `sudo deploy/server-setup.sh you@example.com`
+does steps 1, 3 and 4.
 
 ## 1. Database
 
@@ -26,7 +29,7 @@ Copy the repo to the server, then `cp .env.example .env`, `chmod 600 .env` and s
 | Name | Value |
 |---|---|
 | `APP_ENV` | `production` (backups run only with exactly this) |
-| `PORT` | `8080` |
+| `PORT` | `8090` |
 | `APP_BASE_URL` | `https://ledger.example.com` |
 | `DB_HOST` `DB_PORT` | `localhost` `5432` |
 | `DB_DATABASE` `DB_USERNAME` `DB_PASSWORD` | from step 1 |
