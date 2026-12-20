@@ -1,1 +1,1 @@
-/* Styles for the recurring pages only. Shared styles go in app.css. */
+.recurring-hint { color: var(--muted); }

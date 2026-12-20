@@ -1,8 +1,131 @@
 package views
 
-templ Recurring() {
+import (
+	"strconv"
+
+	"ledger/internal/expenses"
+	"ledger/internal/money"
+)
+
+// RecurringForm holds the fields as typed.
+type RecurringForm struct {
+	Vendor, CategoryID, ClientID, Amount, Tax, Note, Frequency, Interval, Start, End string
+}
+
+templ RecurringList(rules []expenses.Rule) {
 	@Layout("Recurring", "/recurring") {
-		@PageHeader("Recurring")
-		@EmptyState("Nothing here yet.")
+		@PageHeader("Recurring") {
+			<a class="button" href="/recurring/new">Add recurring</a>
+		}
+		if len(rules) == 0 {
+			@EmptyState("No recurring expenses.")
+		} else {
+			@TableWrap() {
+				<thead>
+					<tr><th>Vendor</th><th class="num">Amount</th><th>Repeats</th><th>Next</th><th>Category</th></tr>
+				</thead>
+				<tbody>
+					for _, r := range rules {
+						<tr>
+							<td><a href={ templ.SafeURL("/recurring/" + r.ID.String()) }>{ recurringName(r) }</a></td>
+							<td class="num">{ money.Format(r.AmountCents) }</td>
+							<td>{ recurringSchedule(r.Frequency, r.Interval) }</td>
+							<td>{ recurringNext(r) }</td>
+							<td>{ r.Category }</td>
+						</tr>
+					}
+				</tbody>
+			}
+		}
 	}
+}
+
+// Imported rules can lack a vendor, and the row still needs a link.
+func recurringName(r expenses.Rule) string {
+	if r.Vendor == "" {
+		return "(no vendor)"
+	}
+	return r.Vendor
+}
+
+func recurringSchedule(frequency string, interval int) string {
+	if interval == 1 {
+		return map[string]string{expenses.Weekly: "Weekly", expenses.Monthly: "Monthly", expenses.Yearly: "Yearly"}[frequency]
+	}
+	unit := map[string]string{expenses.Weekly: "weeks", expenses.Monthly: "months", expenses.Yearly: "years"}[frequency]
+	return "Every " + strconv.Itoa(interval) + " " + unit
+}
+
+func recurringNext(r expenses.Rule) string {
+	switch {
+	case !r.EndsOn.IsZero() && r.NextOn.After(r.EndsOn):
+		return "Ended"
+	case !r.Active:
+		return "Paused"
+	}
+	return r.NextOn.String()
+}
+
+templ recurringFields(f RecurringForm, c ExpenseChoices) {
+	@expenseChargeFields(f.Vendor, f.CategoryID, f.ClientID, f.Amount, f.Tax, f.Note, c)
+	<div class="field">
+		<label for="frequency">Frequency</label>
+		<select id="frequency" name="frequency">
+			<option value="weekly" selected?={ f.Frequency == expenses.Weekly }>Weekly</option>
+			<option value="monthly" selected?={ f.Frequency == expenses.Monthly }>Monthly</option>
+			<option value="yearly" selected?={ f.Frequency == expenses.Yearly }>Yearly</option>
+		</select>
+	</div>
+	@FormField("Every (number of weeks, months or years)", "interval", "number", f.Interval, templ.Attributes{"required": true, "min": "1", "max": "100"})
+	@FormField("Start date", "start", "date", f.Start, templ.Attributes{"required": true})
+	@FormField("End date (optional)", "end", "date", f.End, nil)
+}
+
+templ RecurringNew(f RecurringForm, c ExpenseChoices, message string) {
+	@Layout("Add recurring", "/recurring") {
+		@PageHeader("Add recurring")
+		@ErrorMessage(message)
+		<form method="post" action="/recurring" class="form">
+			@recurringFields(f, c)
+			<p class="recurring-hint">
+				A start date in the past creates an expense for every date since then, at the next daily run.
+			</p>
+			<button type="submit">Save</button>
+		</form>
+	}
+}
+
+templ RecurringEdit(r expenses.Rule, f RecurringForm, c ExpenseChoices, message string) {
+	@Layout("Recurring expense", "/recurring") {
+		@PageHeader("Recurring expense") {
+			<form method="post" action={ templ.SafeURL("/recurring/" + r.ID.String() + recurringToggle(r.Active)) }>
+				<button type="submit" class="button-quiet">
+					if r.Active {
+						Pause
+					} else {
+						Resume
+					}
+				</button>
+			</form>
+			<a class="button button-danger" href={ templ.SafeURL("/recurring/" + r.ID.String() + "/delete") }>Delete</a>
+		}
+		@ErrorMessage(message)
+		<p class="recurring-hint">
+			Next: { recurringNext(r) }. Changes apply to future expenses only.
+			if !r.Active {
+				Resuming also creates the dates missed since { r.NextOn.String() }.
+			}
+		</p>
+		<form method="post" action={ templ.SafeURL("/recurring/" + r.ID.String()) } class="form">
+			@recurringFields(f, c)
+			<button type="submit">Save</button>
+		</form>
+	}
+}
+
+func recurringToggle(active bool) string {
+	if active {
+		return "/pause"
+	}
+	return "/resume"
 }

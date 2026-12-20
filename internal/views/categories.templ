@@ -1,0 +1,53 @@
+package views
+
+import "ledger/internal/expenses"
+
+// CategoryForm holds the fields as typed.
+type CategoryForm struct{ Name, ScheduleCLine string }
+
+templ categoryFields(f CategoryForm) {
+	@FormField("Name", "name", "text", f.Name, templ.Attributes{"required": true, "maxlength": "200"})
+	@FormField("Schedule C line (optional)", "schedule_c_line", "text", f.ScheduleCLine, templ.Attributes{"maxlength": "200"})
+}
+
+templ CategoryList(categories []expenses.Category, f CategoryForm, message string) {
+	@Layout("Categories", "/settings") {
+		@PageHeader("Categories")
+		@ErrorMessage(message)
+		if len(categories) == 0 {
+			@EmptyState("No categories yet.")
+		} else {
+			@TableWrap() {
+				<thead>
+					<tr><th>Name</th><th>Schedule C line</th></tr>
+				</thead>
+				<tbody>
+					for _, c := range categories {
+						<tr>
+							<td><a href={ templ.SafeURL("/settings/categories/" + c.ID.String()) }>{ c.Name }</a></td>
+							<td>{ c.ScheduleCLine }</td>
+						</tr>
+					}
+				</tbody>
+			}
+		}
+		<h2>Add category</h2>
+		<form method="post" action="/settings/categories" class="form">
+			@categoryFields(f)
+			<button type="submit">Add</button>
+		</form>
+	}
+}
+
+templ CategoryEdit(id string, f CategoryForm, message string) {
+	@Layout("Category", "/settings") {
+		@PageHeader("Category") {
+			<a class="button button-danger" href={ templ.SafeURL("/settings/categories/" + id + "/delete") }>Delete</a>
+		}
+		@ErrorMessage(message)
+		<form method="post" action={ templ.SafeURL("/settings/categories/" + id) } class="form">
+			@categoryFields(f)
+			<button type="submit">Save</button>
+		</form>
+	}
+}
