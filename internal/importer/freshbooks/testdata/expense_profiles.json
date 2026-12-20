@@ -1,0 +1,20 @@
+[
+ {
+  "id": 801,
+  "profileid": 801,
+  "vendor": "Cloud Host",
+  "categoryid": 301,
+  "amount": {
+   "amount": "12.00",
+   "code": "USD"
+  },
+  "notes": "hosting",
+  "clientid": 0,
+  "frequency": "monthly",
+  "start_date": "2024-01-05",
+  "end_date": "",
+  "is_infinite": true,
+  "taxName1": "",
+  "taxName2": ""
+ }
+]

@@ -1,0 +1,31 @@
+[
+ {
+  "id": 101,
+  "organization": "Acme Test Co",
+  "fname": "Ann",
+  "lname": "Tester",
+  "email": "ann@example.test",
+  "vis_state": 0,
+  "p_street": "1 Example Way",
+  "p_city": "Testville",
+  "p_province": "TS",
+  "p_code": "00001",
+  "p_country": "Nowhere"
+ },
+ {
+  "id": 102,
+  "organization": "",
+  "fname": "Bob",
+  "lname": "Builder",
+  "email": "",
+  "vis_state": 0
+ },
+ {
+  "id": 103,
+  "organization": "Gone Corp",
+  "fname": "",
+  "lname": "",
+  "email": "",
+  "vis_state": 1
+ }
+]

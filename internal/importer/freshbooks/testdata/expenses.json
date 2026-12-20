@@ -1,0 +1,70 @@
+[
+ {
+  "id": 701,
+  "date": "2024-01-05",
+  "vendor": "Cloud Host",
+  "categoryid": 301,
+  "amount": {
+   "amount": "12.00",
+   "code": "USD"
+  },
+  "notes": "",
+  "clientid": 0,
+  "has_receipt": false,
+  "profileid": 801,
+  "taxName1": "",
+  "taxName2": "",
+  "vis_state": 0
+ },
+ {
+  "id": 702,
+  "date": "2024-02-05",
+  "vendor": "Cloud Host",
+  "categoryid": 301,
+  "amount": {
+   "amount": "12.00",
+   "code": "USD"
+  },
+  "notes": "",
+  "clientid": 0,
+  "has_receipt": false,
+  "profileid": 801,
+  "taxName1": "",
+  "taxName2": "",
+  "vis_state": 0
+ },
+ {
+  "id": 703,
+  "date": "2025-01-10",
+  "vendor": "Paper Store",
+  "categoryid": 302,
+  "amount": {
+   "amount": "33.33",
+   "code": "USD"
+  },
+  "notes": "paper",
+  "clientid": 101,
+  "has_receipt": true,
+  "profileid": 0,
+  "taxName1": "",
+  "taxName2": "",
+  "vis_state": 0
+ },
+ {
+  "id": 704,
+  "date": "2025-01-11",
+  "vendor": "Paper Store",
+  "categoryid": 302,
+  "amount": {
+   "amount": "9.99",
+   "code": "USD"
+  },
+  "notes": "",
+  "clientid": 0,
+  "has_receipt": false,
+  "profileid": 0,
+  "taxName1": "",
+  "taxName2": "",
+  "vis_state": 1
+ }
+]
