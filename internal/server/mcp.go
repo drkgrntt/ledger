@@ -1,0 +1,59 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v2/middleware/adaptor"
+
+	"ledger/internal/apitokens"
+	"ledger/internal/mcp"
+	"ledger/internal/server/deps"
+	"ledger/internal/server/middleware"
+)
+
+// mountMCP adds the MCP endpoint. It is outside the session middleware, so
+// every check happens here, before the protocol handler sees the request.
+func mountMCP(app *fiber.App, d deps.Deps, baseURL string) {
+	handler := mcp.NewHandler(mcp.Config{DB: d.DB, Settings: d.Settings, Now: d.Now})
+	failures := middleware.NewFailureLimiter(10, 5*time.Minute, d.Now)
+
+	unauthorized := func(c *fiber.Ctx) error {
+		c.Set(fiber.HeaderWWWAuthenticate, "Bearer")
+		return c.Status(fiber.StatusUnauthorized).SendString("A valid API token is required.")
+	}
+	serve := func(c *fiber.Ctx) error {
+		if from := c.Get(fiber.HeaderOrigin); from != "" && !middleware.OriginMatches(baseURL, from) {
+			return fiber.NewError(fiber.StatusForbidden, "Cross-origin request refused.")
+		}
+		if failures.Blocked(c) {
+			return fiber.NewError(fiber.StatusTooManyRequests, "Too many bad tokens. Wait a few minutes.")
+		}
+		scheme, secret, _ := strings.Cut(c.Get(fiber.HeaderAuthorization), " ")
+		if secret = strings.TrimSpace(secret); !strings.EqualFold(scheme, "Bearer") || secret == "" {
+			return unauthorized(c)
+		}
+		token, err := apitokens.Authenticate(c.UserContext(), d.DB, secret, d.Now())
+		if errors.Is(err, apitokens.ErrNoToken) {
+			failures.Fail(c)
+			return unauthorized(c)
+		}
+		if err != nil {
+			return err
+		}
+		return adaptor.HTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// The request's own context is fasthttp's, which is reused after the
+			// response, so give the SDK a plain one.
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			defer cancel()
+			handler.ServeHTTP(w, r.WithContext(mcp.WithWrite(ctx, token.CanWrite)))
+		}))(c)
+	}
+	app.Get(middleware.MCPPath, serve)
+	app.Post(middleware.MCPPath, serve)
+	app.Delete(middleware.MCPPath, serve)
+}
