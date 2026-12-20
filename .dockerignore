@@ -6,3 +6,4 @@ tmp/
 main
 **/*_templ.go
 docs/
+.claude
