@@ -2,6 +2,7 @@ package settings_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"ledger/internal/apperr"
@@ -42,6 +43,40 @@ func TestGetUpdate(t *testing.T) {
 		t.Error("invoice number 0 should be invalid")
 	}
 	if got, _ := s.Get(ctx); got != v {
+		t.Fatalf("rejected update changed the row: %+v", got)
+	}
+}
+
+func TestUpdateValidation(t *testing.T) {
+	ctx := context.Background()
+	s := settings.New(testutil.NewDB(t))
+	v, err := s.Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.Name, v.Address, v.Email, v.NextInvoiceNumber = " Acme ", "1 Main\r\nTown", "me@acme.test", 10
+	if err := s.Update(ctx, v); err != nil {
+		t.Fatal(err)
+	}
+	saved, _ := s.Get(ctx)
+	if saved.Name != "Acme" || saved.Address != "1 Main\nTown" {
+		t.Fatalf("not cleaned: %+v", saved)
+	}
+	for name, change := range map[string]func(*settings.Settings){
+		"backwards":     func(v *settings.Settings) { v.NextInvoiceNumber = 9 },
+		"huge number":   func(v *settings.Settings) { v.NextInvoiceNumber = 1 << 62 },
+		"bad email":     func(v *settings.Settings) { v.Email = "nope" },
+		"display email": func(v *settings.Settings) { v.Email = "Me <me@acme.test>" },
+		"long name":     func(v *settings.Settings) { v.Name = strings.Repeat("x", 201) },
+		"long address":  func(v *settings.Settings) { v.Address = strings.Repeat("x", 2001) },
+	} {
+		bad := saved
+		change(&bad)
+		if _, ok := apperr.Message(s.Update(ctx, bad)); !ok {
+			t.Errorf("%s should be invalid", name)
+		}
+	}
+	if got, _ := s.Get(ctx); got != saved {
 		t.Fatalf("rejected update changed the row: %+v", got)
 	}
 }

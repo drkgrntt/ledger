@@ -1,1 +1,36 @@
 /* Styles for the invoices pages only. Shared styles go in app.css. */
+.invoice-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: flex-end; margin-bottom: var(--space-3); }
+.invoice-filters .field { flex: 1 1 9rem; min-width: 0; }
+.invoice-pager { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) 0; }
+.invoice-hint { color: var(--muted); font-size: 0.875rem; margin: 0; }
+
+.invoice-line {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  margin: 0;
+  min-width: 0; /* fieldsets refuse to shrink otherwise */
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.invoice-line label { display: flex; flex-direction: column; font-size: 0.875rem; color: var(--muted); min-width: 0; }
+.invoice-line-desc, .invoice-line button { grid-column: 1 / -1; }
+.invoice-line button[hidden] { display: none; }
+
+.invoice-summary, .invoice-totals { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-3); }
+.invoice-summary dd, .invoice-totals dd { margin: 0; }
+.invoice-totals { grid-template-columns: 1fr auto; max-width: 20rem; margin-left: auto; }
+.invoice-totals dd { text-align: right; font-variant-numeric: tabular-nums; }
+
+td.invoice-desc { white-space: pre-wrap; min-width: 12rem; overflow-wrap: anywhere; }
+.invoice-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.invoice-badge { border: 1px solid var(--border); border-radius: var(--radius); padding: 0 var(--space-2); font-size: 0.875rem; }
+.invoice-badge-overdue { color: var(--danger); border-color: var(--danger); }
+.invoice-badge-void { color: var(--muted); text-decoration: line-through; }
+
+@media (min-width: 48rem) {
+  .invoice-line { grid-template-columns: 6rem 8rem 1fr 6rem auto; align-items: end; }
+  .invoice-line button { grid-column: auto; }
+}

@@ -5,6 +5,7 @@ go 1.26.0
 toolchain go1.26.6
 
 require (
+	codeberg.org/go-pdf/fpdf v0.12.0
 	github.com/a-h/templ v0.3.977
 	github.com/go-co-op/gocron/v2 v2.23.2
 	github.com/gofiber/fiber/v2 v2.52.16

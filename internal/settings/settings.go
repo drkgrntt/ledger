@@ -5,9 +5,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/mail"
 	"strings"
 	"time"
 	_ "time/tzdata" // timezone names must resolve even without system zoneinfo
+	"unicode/utf8"
 
 	"ledger/internal/apperr"
 )
@@ -41,8 +43,17 @@ func (s *Store) Get(ctx context.Context) (Settings, error) {
 	return v, nil
 }
 
-// Update saves everything except CutoverAt.
+const (
+	maxNextNumber = 1_000_000_000_000
+	maxShort      = 200
+	maxLong       = 2000
+)
+
+// Update saves everything except CutoverAt. The next invoice number can only
+// move forward, so a number is never handed out twice.
 func (s *Store) Update(ctx context.Context, v Settings) error {
+	v.Name, v.Email = strings.TrimSpace(v.Name), strings.TrimSpace(v.Email)
+	v.Address, v.PaymentInstructions = cleanText(v.Address), cleanText(v.PaymentInstructions)
 	v.Timezone = strings.TrimSpace(v.Timezone)
 	// LoadLocation accepts "" and "Local", which mean "whatever the server is".
 	if v.Timezone == "" || v.Timezone == "Local" {
@@ -51,18 +62,42 @@ func (s *Store) Update(ctx context.Context, v Settings) error {
 	if _, err := time.LoadLocation(v.Timezone); err != nil {
 		return apperr.Invalid("Unknown timezone. Use a name such as America/Chicago.")
 	}
-	if v.NextInvoiceNumber < 1 {
-		return apperr.Invalid("Next invoice number must be 1 or more.")
+	if v.NextInvoiceNumber < 1 || v.NextInvoiceNumber > maxNextNumber {
+		return apperr.Invalid("Next invoice number must be between 1 and 1,000,000,000,000.")
 	}
-	_, err := s.db.ExecContext(ctx, `
+	if utf8.RuneCountInString(v.Name) > maxShort || utf8.RuneCountInString(v.Email) > maxShort {
+		return apperr.Invalid("Name and email are limited to 200 characters.")
+	}
+	if utf8.RuneCountInString(v.Address) > maxLong || utf8.RuneCountInString(v.PaymentInstructions) > maxLong {
+		return apperr.Invalid("Address and payment instructions are limited to 2000 characters.")
+	}
+	if v.Email != "" {
+		if a, err := mail.ParseAddress(v.Email); err != nil || a.Address != v.Email {
+			return apperr.Invalid("Enter a valid email address.")
+		}
+	}
+	res, err := s.db.ExecContext(ctx, `
 		UPDATE business_settings
 		SET name = $1, address = $2, email = $3, next_invoice_number = $4,
-		    payment_instructions = $5, timezone = $6`,
+		    payment_instructions = $5, timezone = $6
+		WHERE next_invoice_number <= $4`,
 		v.Name, v.Address, v.Email, v.NextInvoiceNumber, v.PaymentInstructions, v.Timezone)
 	if err != nil {
 		return fmt.Errorf("update settings: %w", err)
 	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("update settings: %w", err)
+	}
+	if n == 0 {
+		return apperr.Invalid("Next invoice number cannot go backwards.")
+	}
 	return nil
+}
+
+// cleanText trims a textarea value and drops the CRs browsers send.
+func cleanText(s string) string {
+	return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
 }
 
 // Location is the business timezone, used to decide what "today" is.
