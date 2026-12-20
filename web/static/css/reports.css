@@ -1,1 +1,49 @@
-/* Styles for the reports pages only. Shared styles go in app.css. */
+/* Styles for the reports and dashboard pages. Shared styles go in app.css. */
+.report-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin-bottom: var(--space-3); }
+.report-tabs a[aria-current="page"] { color: var(--text); font-weight: 600; }
+.report-years { display: flex; gap: var(--space-3); }
+.report-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; margin-bottom: var(--space-3); }
+.report-filters .field { flex: 1 1 8rem; min-width: 0; max-width: 14rem; }
+.report-note { color: var(--muted); font-size: 0.875rem; }
+.report-label { white-space: normal; overflow-wrap: anywhere; }
+th.report-label { font-weight: 400; }
+.report-overdue { color: var(--danger); font-size: 0.875rem; }
+
+.report-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: var(--space-2); }
+.report-stat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  text-decoration: none;
+}
+.report-stat-label { color: var(--muted); font-size: 0.875rem; }
+.report-stat-value { font-size: 1.25rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.report-totals { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+.report-totals dt { color: var(--muted); font-size: 0.875rem; }
+.report-totals dd { margin: 0; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+
+.report-chart { margin: 0 0 var(--space-3); max-width: 48rem; --expense: #b45309; }
+.report-chart svg { display: block; width: 100%; height: auto; }
+.report-chart figcaption { display: flex; gap: var(--space-3); font-size: 0.875rem; }
+.report-key::before { content: ""; display: inline-block; width: 0.75rem; height: 0.75rem; margin-right: var(--space-1); }
+.report-key-income::before { background: var(--accent); }
+.report-key-expense::before { background: var(--expense); }
+.report-income { fill: var(--accent); }
+.report-expense { fill: var(--expense); }
+.report-grid { stroke: var(--border); stroke-width: 6; }
+.report-axis { stroke: var(--muted); stroke-width: 8; }
+.report-value, .report-month { fill: var(--muted); font-size: 110px; }
+.report-value { text-anchor: end; }
+.report-month { text-anchor: middle; }
+@media (prefers-color-scheme: dark) {
+  .report-chart { --expense: #f0a35e; }
+}
+
+/* Four money columns have to fit at 375px. */
+.report-months th, .report-months td { padding-inline: var(--space-2); font-size: 0.875rem; }
+tbody tr:last-child th.report-label { border-bottom: 0; }

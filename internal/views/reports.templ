@@ -1,8 +1,279 @@
 package views
 
-templ Reports() {
-	@Layout("Reports", "/reports") {
-		@PageHeader("Reports")
-		@EmptyState("Nothing here yet.")
+import (
+	"net/url"
+	"strconv"
+
+	"ledger/internal/money"
+	"ledger/internal/reports"
+)
+
+// ReportForm is the date range picker of a report, as typed.
+type ReportForm struct {
+	Path, CSVPath  string
+	From, To, Year string
+	ThisYear       int
+	Error          string
+}
+
+func (f ReportForm) csvURL() templ.SafeURL {
+	return templ.SafeURL(f.CSVPath + "?" + url.Values{"from": {f.From}, "to": {f.To}}.Encode())
+}
+
+func (f ReportForm) yearURL(year int) templ.SafeURL {
+	return templ.SafeURL(f.Path + "?year=" + strconv.Itoa(year))
+}
+
+func reportsCount(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return strconv.Itoa(n) + " " + noun
+}
+
+var reportTabs = []navItem{
+	{"/reports", "Profit and loss"},
+	{"/reports/outstanding", "Outstanding"},
+	{"/reports/hours", "Hours"},
+	{"/reports/monthly", "By month"},
+}
+
+templ reportsPage(title, path string) {
+	@Layout(title, "/reports") {
+		@PageHeader(title)
+		<nav class="report-tabs" aria-label="Reports">
+			for _, tab := range reportTabs {
+				if tab.Path == path {
+					<a href={ templ.SafeURL(tab.Path) } aria-current="page">{ tab.Label }</a>
+				} else {
+					<a href={ templ.SafeURL(tab.Path) }>{ tab.Label }</a>
+				}
+			}
+		</nav>
+		{ children... }
+	}
+}
+
+templ reportsPicker(f ReportForm) {
+	@ErrorMessage(f.Error)
+	<p class="report-years">
+		<a href={ f.yearURL(f.ThisYear) }>This year</a>
+		<a href={ f.yearURL(f.ThisYear - 1) }>Last year</a>
+	</p>
+	<form method="get" action={ templ.SafeURL(f.Path) } class="report-filters">
+		@FormField("Tax year", "year", "text", f.Year, templ.Attributes{"inputmode": "numeric"})
+		<button type="submit" class="button-quiet">Show year</button>
+	</form>
+	<form method="get" action={ templ.SafeURL(f.Path) } class="report-filters">
+		@FormField("From", "from", "date", f.From, templ.Attributes{"required": true})
+		@FormField("To", "to", "date", f.To, templ.Attributes{"required": true})
+		<button type="submit">Show range</button>
+	</form>
+}
+
+templ ReportsInvalid(f ReportForm) {
+	@reportsPage("Reports", f.Path) {
+		@reportsPicker(f)
+	}
+}
+
+templ reportsDownload(href templ.SafeURL) {
+	<p><a class="button button-quiet" href={ href }>Download CSV</a></p>
+}
+
+templ reportsAmountRow(label string, cents int64) {
+	<tr>
+		<th scope="row" class="report-label">{ label }</th>
+		<td class="num">{ money.Format(cents) }</td>
+	</tr>
+}
+
+templ ReportsPnL(f ReportForm, p reports.ProfitAndLoss) {
+	@reportsPage("Profit and loss", "/reports") {
+		@reportsPicker(f)
+		<p class="report-note">{ p.Range.From.String() } to { p.Range.To.String() }, cash basis. A summary for tax prep, not tax advice.</p>
+		if p.Mileage.HasUnrated {
+			<p class="error" role="alert">
+				{ p.Mileage.UnratedMiles } miles have no rate and are not deducted.
+				<a href="/settings/mileage-rates">Add a rate</a>
+			</p>
+		}
+		@TableWrap() {
+			<tbody>
+				@reportsAmountRow("Income (payments received)", p.IncomeCents)
+				@reportsAmountRow("Expenses", p.ExpenseCents)
+				@reportsAmountRow("Net", p.NetCents())
+				@reportsAmountRow("Mileage deduction", p.Mileage.TotalCents)
+				@reportsAmountRow("Net after mileage", p.NetAfterMileageCents())
+			</tbody>
+		}
+		@reportsDownload(f.csvURL())
+		<h2>Expenses by category</h2>
+		if len(p.Categories) == 0 {
+			@EmptyState("No expenses in this range.")
+		} else {
+			@TableWrap() {
+				<thead><tr><th>Category</th><th>Line</th><th class="num">Amount</th></tr></thead>
+				<tbody>
+					for _, c := range p.Categories {
+						<tr>
+							<td class="report-label">{ c.Name }</td>
+							<td>{ c.ScheduleCLine }</td>
+							<td class="num">{ money.Format(c.AmountCents) }</td>
+						</tr>
+					}
+				</tbody>
+			}
+			<h2>Expenses by Schedule C line</h2>
+			@TableWrap() {
+				<thead><tr><th>Line</th><th class="num">Amount</th></tr></thead>
+				<tbody>
+					for _, l := range p.Lines {
+						@reportsAmountRow(l.Line, l.AmountCents)
+					}
+				</tbody>
+			}
+		}
+		if len(p.Mileage.Rates) > 0 {
+			<h2>Mileage</h2>
+			@TableWrap() {
+				<thead><tr><th>Rate from</th><th class="num">¢/mile</th><th class="num">Miles</th><th class="num">Amount</th></tr></thead>
+				<tbody>
+					for _, r := range p.Mileage.Rates {
+						<tr>
+							<td>{ r.EffectiveFrom.String() }</td>
+							<td class="num">{ r.CentsPerMile }</td>
+							<td class="num">{ r.Miles }</td>
+							<td class="num">{ money.Format(r.AmountCents) }</td>
+						</tr>
+					}
+				</tbody>
+			}
+		}
+	}
+}
+
+templ ReportsHours(f ReportForm, h reports.Hours) {
+	@reportsPage("Hours by client", "/reports/hours") {
+		@reportsPicker(f)
+		if len(h.Clients) == 0 {
+			@EmptyState("No time in this range.")
+		} else {
+			@TableWrap() {
+				<thead><tr><th>Client</th><th class="num">Hours</th><th class="num">Billable</th></tr></thead>
+				<tbody>
+					for _, c := range h.Clients {
+						<tr>
+							<td class="report-label">{ c.Client }</td>
+							<td class="num">{ reports.HoursDecimal(c.Seconds) }</td>
+							<td class="num">{ reports.HoursDecimal(c.BillableSeconds) }</td>
+						</tr>
+					}
+					<tr>
+						<th scope="row">Total</th>
+						<td class="num">{ reports.HoursDecimal(h.Seconds) }</td>
+						<td class="num">{ reports.HoursDecimal(h.BillableSeconds) }</td>
+					</tr>
+				</tbody>
+			}
+		}
+		@reportsDownload(f.csvURL())
+	}
+}
+
+templ ReportsMonthly(f ReportForm, months []reports.MonthTotal) {
+	@reportsPage("Income and expenses by month", "/reports/monthly") {
+		@reportsPicker(f)
+		@reportsChart(months)
+		@reportsMonthTable(months)
+		@reportsDownload(f.csvURL())
+	}
+}
+
+templ reportsMonthTable(months []reports.MonthTotal) {
+	<div class="report-months">
+		@TableWrap() {
+			<thead><tr><th>Month</th><th class="num">Income</th><th class="num">Expenses</th><th class="num">Net</th></tr></thead>
+			<tbody>
+				for _, m := range months {
+					<tr>
+						<td>{ m.Month.Time().Format("Jan 2006") }</td>
+						<td class="num">{ money.Format(m.IncomeCents) }</td>
+						<td class="num">{ money.Format(m.ExpenseCents) }</td>
+						<td class="num">{ money.Format(m.IncomeCents - m.ExpenseCents) }</td>
+					</tr>
+				}
+			</tbody>
+		}
+	</div>
+}
+
+// reportsChart is decorated by classes only: the CSP blocks inline styles. The
+// same numbers are in the table next to it.
+templ reportsChart(months []reports.MonthTotal) {
+	{{ c := newChart(months) }}
+	<figure class="report-chart">
+		<figcaption>
+			<span class="report-key report-key-income">Income</span>
+			<span class="report-key report-key-expense">Expenses</span>
+		</figcaption>
+		<svg viewBox="0 0 3600 2000" role="img" aria-label="Income and expenses by month">
+			for _, y := range c.Grid {
+				<line class="report-grid" x1="500" x2="3600" y1={ itoa(y) } y2={ itoa(y) }></line>
+			}
+			for _, b := range c.Bars {
+				<rect class={ b.Class } x={ itoa(b.X) } y={ itoa(b.Y) } width={ itoa(b.Width) } height={ itoa(b.Height) }>
+					<title>{ b.Title }</title>
+				</rect>
+			}
+			<line class="report-axis" x1="500" x2="3600" y1={ itoa(c.ZeroY) } y2={ itoa(c.ZeroY) }></line>
+			for _, t := range c.Values {
+				<text class="report-value" x={ itoa(t.X) } y={ itoa(t.Y) }>{ t.Value }</text>
+			}
+			for _, t := range c.Months {
+				<text class="report-month" x={ itoa(t.X) } y={ itoa(t.Y) }>{ t.Value }</text>
+			}
+		</svg>
+	</figure>
+}
+
+templ ReportsOutstanding(o reports.Outstanding) {
+	@reportsPage("Outstanding invoices", "/reports/outstanding") {
+		<dl class="report-totals">
+			<div>
+				<dt>Outstanding ({ strconv.Itoa(o.Count) })</dt>
+				<dd>{ money.Format(o.OutstandingCents) }</dd>
+			</div>
+			<div>
+				<dt>Overdue ({ strconv.Itoa(o.OverdueCount) })</dt>
+				<dd>{ money.Format(o.OverdueCents) }</dd>
+			</div>
+		</dl>
+		if len(o.Invoices) == 0 {
+			@EmptyState("Nothing is owed.")
+		} else {
+			if o.Count > len(o.Invoices) {
+				<p class="report-note">Showing the { strconv.Itoa(len(o.Invoices)) } oldest. The totals include all.</p>
+			}
+			@TableWrap() {
+				<thead><tr><th>Invoice</th><th>Client</th><th>Due</th><th class="num">Balance</th></tr></thead>
+				<tbody>
+					for _, v := range o.Invoices {
+						<tr>
+							<td><a href={ templ.SafeURL("/invoices/" + v.ID.String()) }>{ v.Number }</a></td>
+							<td class="report-label">{ v.Client }</td>
+							<td>
+								{ v.DueOn.String() }
+								if v.Overdue {
+									<span class="report-overdue">Overdue</span>
+								}
+							</td>
+							<td class="num">{ money.Format(v.BalanceCents) }</td>
+						</tr>
+					}
+				</tbody>
+			}
+		}
+		@reportsDownload("/reports/outstanding.csv")
 	}
 }

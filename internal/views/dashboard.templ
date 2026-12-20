@@ -1,10 +1,45 @@
 package views
 
-templ Dashboard(timer TimeTimer) {
+import (
+	"ledger/internal/money"
+	"ledger/internal/reports"
+)
+
+// DashboardData is what the front page shows.
+type DashboardData struct {
+	Timer            TimeTimer
+	Open             reports.Outstanding
+	Unbilled         reports.Unbilled
+	Month            reports.MonthTotal
+	YearIncomeCents  int64
+	YearExpenseCents int64
+	Months           []reports.MonthTotal // the last 12, oldest first
+}
+
+templ Dashboard(d DashboardData) {
 	@Layout("Dashboard", "/") {
 		@PageHeader("Dashboard")
-		@TimeRunning(timer, "/")
-		@EmptyState("Nothing here yet.")
+		@TimeRunning(d.Timer, "/")
+		<div class="report-stats">
+			@reportsStat("Outstanding", money.Format(d.Open.OutstandingCents), reportsCount(d.Open.Count, "invoice"), "/reports/outstanding")
+			@reportsStat("Overdue", money.Format(d.Open.OverdueCents), reportsCount(d.Open.OverdueCount, "invoice"), "/reports/outstanding")
+			@reportsStat("Unbilled time", money.Format(d.Unbilled.AmountCents), reports.HoursDecimal(d.Unbilled.Seconds)+" hours", "/time")
+			@reportsStat("Income this month", money.Format(d.Month.IncomeCents), d.Month.Month.Time().Format("January"), "/reports/monthly")
+			@reportsStat("Expenses this month", money.Format(d.Month.ExpenseCents), d.Month.Month.Time().Format("January"), "/expenses")
+			@reportsStat("Income this year", money.Format(d.YearIncomeCents), d.Month.Month.Time().Format("2006"), "/reports")
+			@reportsStat("Expenses this year", money.Format(d.YearExpenseCents), d.Month.Month.Time().Format("2006"), "/reports")
+		</div>
+		<h2>Last 12 months</h2>
+		@reportsChart(d.Months)
+		@reportsMonthTable(d.Months)
 		<script src="/static/js/time.js" defer></script>
 	}
+}
+
+templ reportsStat(label, value, detail, href string) {
+	<a class="report-stat" href={ templ.SafeURL(href) }>
+		<span class="report-stat-label">{ label }</span>
+		<span class="report-stat-value">{ value }</span>
+		<span class="report-stat-label">{ detail }</span>
+	</a>
 }
