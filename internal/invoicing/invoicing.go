@@ -512,8 +512,7 @@ func Delete(ctx context.Context, db *sql.DB, id uuid.UUID) error {
 	})
 }
 
-// MarkSent moves a draft to sent. Email sending will render the PDF, email it
-// and then call this.
+// MarkSent moves a draft to sent without emailing it. See Send.
 func MarkSent(ctx context.Context, db *sql.DB, id uuid.UUID, now time.Time) error {
 	return inTx(ctx, db, func(tx *sql.Tx) error {
 		v, err := lockInvoice(ctx, tx, id)

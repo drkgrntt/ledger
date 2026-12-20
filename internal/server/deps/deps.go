@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"ledger/internal/auth"
+	"ledger/internal/mail"
 	"ledger/internal/settings"
 )
 
@@ -17,6 +18,7 @@ type Deps struct {
 	Settings      *settings.Store
 	Now           func() time.Time
 	SecureCookies bool
+	Mail          mail.Sender // nil when email is not configured
 }
 
 // New wires the standard dependencies with the real clock.
@@ -27,5 +29,6 @@ func New(db *sql.DB, secureCookies bool) Deps {
 		Settings:      settings.New(db),
 		Now:           time.Now,
 		SecureCookies: secureCookies,
+		Mail:          mail.FromEnv(),
 	}
 }
