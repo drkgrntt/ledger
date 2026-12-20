@@ -1,0 +1,75 @@
+package views
+
+import (
+	"time"
+
+	"ledger/internal/apitokens"
+)
+
+// TokensData is the API tokens page. Created holds a new token, shown once.
+type TokensData struct {
+	Tokens   []apitokens.Token
+	Location *time.Location
+	Name     string
+	CanWrite bool
+	Created  string
+	Error    string
+}
+
+func tokenTime(t *time.Time, loc *time.Location) string {
+	if t == nil {
+		return "Never"
+	}
+	return t.In(loc).Format("2006-01-02 15:04")
+}
+
+templ Tokens(d TokensData) {
+	@Layout("API tokens", "/settings") {
+		@PageHeader("API tokens")
+		@ErrorMessage(d.Error)
+		if d.Created != "" {
+			<div class="form" role="status">
+				@FormField("New token. Copy it now, it won't be shown again.", "new_token", "text", d.Created, templ.Attributes{"readonly": true})
+			</div>
+		}
+		if len(d.Tokens) == 0 {
+			@EmptyState("No tokens yet.")
+		} else {
+			@TableWrap() {
+				<thead>
+					<tr><th>Name</th><th>Access</th><th>Last used</th><th></th></tr>
+				</thead>
+				<tbody>
+					for _, t := range d.Tokens {
+						<tr>
+							<td>{ t.Name }</td>
+							<td>
+								if t.CanWrite {
+									Read and write
+								} else {
+									Read only
+								}
+							</td>
+							<td>{ tokenTime(t.LastUsedAt, d.Location) }</td>
+							<td>
+								if t.RevokedAt == nil {
+									<a href={ templ.SafeURL("/settings/tokens/" + t.ID.String() + "/revoke") }>Revoke</a>
+								} else {
+									Revoked
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			}
+		}
+		<h2>New token</h2>
+		<form method="post" action="/settings/tokens" class="form">
+			@FormField("Name", "name", "text", d.Name, templ.Attributes{"required": true, "maxlength": "100"})
+			<div>
+				<label><input type="checkbox" name="can_write" value="1" checked?={ d.CanWrite }/> Allow changes (log time, add expenses, draft invoices)</label>
+			</div>
+			<button type="submit">Create token</button>
+		</form>
+	}
+}

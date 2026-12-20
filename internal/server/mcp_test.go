@@ -1,0 +1,393 @@
+package server_test
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gofiber/fiber/v2"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"ledger/internal/apitokens"
+	"ledger/internal/clients"
+	"ledger/internal/expenses"
+	"ledger/internal/server/deps"
+)
+
+// listen serves the real app on loopback so the SDK client can reach it.
+func listen(t *testing.T, app *fiber.App) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go app.Listener(ln)                                        //nolint:errcheck // ends at shutdown
+	t.Cleanup(func() { app.ShutdownWithTimeout(time.Second) }) //nolint:errcheck
+	return "http://" + ln.Addr().String() + "/mcp"
+}
+
+type bearer string
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	if b != "" {
+		r.Header.Set("Authorization", "Bearer "+string(b))
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func connect(t *testing.T, endpoint, token string) (*sdk.ClientSession, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
+	s, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx,
+		&sdk.StreamableClientTransport{Endpoint: endpoint, HTTPClient: &http.Client{Transport: bearer(token)}, MaxRetries: -1}, nil)
+	if err == nil {
+		t.Cleanup(func() { s.Close() })
+	}
+	return s, err
+}
+
+func newToken(t *testing.T, d deps.Deps, canWrite bool) string {
+	t.Helper()
+	secret, err := apitokens.Create(context.Background(), d.DB, "test", canWrite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return secret
+}
+
+// call runs a tool and returns its JSON, or the error text.
+func call(t *testing.T, s *sdk.ClientSession, name string, args map[string]any) (map[string]any, string) {
+	t.Helper()
+	res, err := s.CallTool(context.Background(), &sdk.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		return nil, err.Error()
+	}
+	text := res.Content[0].(*sdk.TextContent).Text
+	if res.IsError {
+		return nil, text
+	}
+	var out map[string]any
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		t.Fatalf("%s: %v in %s", name, err, text)
+	}
+	return out, ""
+}
+
+func must(t *testing.T, s *sdk.ClientSession, name string, args map[string]any) map[string]any {
+	t.Helper()
+	out, msg := call(t, s, name, args)
+	if msg != "" {
+		t.Fatalf("%s: %s", name, msg)
+	}
+	return out
+}
+
+func items(out map[string]any) []any { return out["items"].([]any) }
+
+func toolNames(t *testing.T, s *sdk.ClientSession) []string {
+	t.Helper()
+	res, err := s.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tool := range res.Tools {
+		names = append(names, tool.Name)
+	}
+	return names
+}
+
+var writeTools = []string{"log_time", "create_expense", "log_trip", "draft_invoice", "record_payment",
+	"create_recurring_rule", "update_recurring_rule", "pause_recurring_rule"}
+
+func TestMCPTools(t *testing.T) {
+	app, d := newApp(t)
+	ctx := context.Background()
+	client, err := clients.Create(ctx, d.DB, clients.Input{Name: "Acme", DefaultRateCents: 10000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := expenses.CreateCategory(ctx, d.DB, expenses.CategoryInput{Name: "Software"}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := connect(t, listen(t, app), newToken(t, d, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cid := client.ID.String()
+
+	names := toolNames(t, s)
+	for _, n := range names {
+		if strings.Contains(n, "delete") || strings.Contains(n, "send") {
+			t.Errorf("forbidden tool %s", n)
+		}
+	}
+	for _, n := range writeTools {
+		if !slices.Contains(names, n) {
+			t.Errorf("missing %s in %v", n, names)
+		}
+	}
+
+	if got := items(must(t, s, "search_clients", map[string]any{"query": "acm"})); len(got) != 1 {
+		t.Errorf("search_clients: %v", got)
+	}
+	if got := items(must(t, s, "search_clients", map[string]any{"query": "zzz"})); len(got) != 0 {
+		t.Errorf("search_clients miss: %v", got)
+	}
+
+	must(t, s, "log_time", map[string]any{"client_id": cid, "duration": "1:30", "note": "work"})
+	out := must(t, s, "search_time", map[string]any{})
+	if len(items(out)) != 1 || out["total_seconds"] != 5400.0 || out["unbilled"].(map[string]any)["formatted"] != "150.00" {
+		t.Errorf("search_time: %v", out)
+	}
+
+	inv := must(t, s, "draft_invoice", map[string]any{"client_id": cid,
+		"unbilled_time": map[string]any{"from": "2000-01-01", "to": "2100-01-01"}})
+	total := inv["total"].(map[string]any)
+	if inv["status"] != "draft" || total["cents"] != 15000.0 || total["formatted"] != "150.00" {
+		t.Errorf("draft from time: %v", inv)
+	}
+	invID := inv["id"].(string)
+	manual := must(t, s, "draft_invoice", map[string]any{"client_id": cid,
+		"lines": []any{map[string]any{"description": "Fee", "quantity": "2", "unit_price": "10.25"}}})
+	if manual["total"].(map[string]any)["cents"] != 2050.0 {
+		t.Errorf("draft from lines: %v", manual)
+	}
+	// Payments need a sent invoice; sending has no tool.
+	if _, msg := call(t, s, "record_payment", map[string]any{"invoice_id": invID, "amount": "1.00"}); !strings.Contains(msg, "sent") {
+		t.Errorf("payment on draft: %q", msg)
+	}
+	if _, err := d.DB.Exec(`UPDATE invoices SET status = 'sent', sent_at = now() WHERE id = $1`, invID); err != nil {
+		t.Fatal(err)
+	}
+	paid := must(t, s, "record_payment", map[string]any{"invoice_id": invID, "amount": "50.00"})
+	if paid["balance"].(map[string]any)["cents"] != 10000.0 {
+		t.Errorf("payment: %v", paid)
+	}
+	owed := must(t, s, "outstanding", map[string]any{})
+	if len(items(owed)) != 1 || owed["total_outstanding"].(map[string]any)["cents"] != 10000.0 {
+		t.Errorf("outstanding: %v", owed)
+	}
+	if got := items(must(t, s, "search_invoices", map[string]any{"status": "draft"})); len(got) != 1 {
+		t.Errorf("drafts: %v", got)
+	}
+	must(t, s, "get_invoice", map[string]any{"invoice_id": invID})
+
+	must(t, s, "create_expense", map[string]any{"vendor": "Host Co", "category": "software", "amount": "12.50", "tax": "1.00"})
+	out = must(t, s, "search_expenses", map[string]any{"vendor": "host co"})
+	if len(items(out)) != 1 || out["total"].(map[string]any)["cents"] != 1250.0 {
+		t.Errorf("search_expenses: %v", out)
+	}
+	if got := items(must(t, s, "search_expenses", map[string]any{"vendor": "nobody"})); len(got) != 0 {
+		t.Errorf("unknown vendor matched: %v", got)
+	}
+
+	must(t, s, "log_trip", map[string]any{"miles": "12.4", "purpose": "Meeting", "client_id": cid})
+	if out = must(t, s, "search_trips", map[string]any{}); out["total_miles"] != "12.40" {
+		t.Errorf("search_trips: %v", out)
+	}
+
+	rule := must(t, s, "create_recurring_rule", map[string]any{"vendor": "Host Co", "category": "Software",
+		"amount": "9.00", "frequency": "monthly", "starts_on": "2030-01-31", "ends_on": "2031-01-01"})
+	rid := rule["id"].(string)
+	rule = must(t, s, "update_recurring_rule", map[string]any{"rule_id": rid, "amount": "11.00", "ends_on": ""})
+	if rule["amount"].(map[string]any)["cents"] != 1100.0 || rule["vendor"] != "Host Co" || rule["ends_on"] != nil ||
+		rule["starts_on"] != "2030-01-31" {
+		t.Errorf("update rule: %v", rule)
+	}
+	if rule = must(t, s, "pause_recurring_rule", map[string]any{"rule_id": rid}); rule["active"] != false {
+		t.Errorf("pause: %v", rule)
+	}
+	if got := items(must(t, s, "list_recurring_rules", map[string]any{})); len(got) != 1 {
+		t.Errorf("rules: %v", got)
+	}
+	if got := items(must(t, s, "list_categories", map[string]any{})); len(got) == 0 {
+		t.Error("no categories")
+	}
+
+	bad := []struct {
+		tool string
+		args map[string]any
+	}{
+		{"create_expense", map[string]any{"vendor": "x", "category": "Software", "amount": 12.5}}, // no floats
+		{"create_expense", map[string]any{"vendor": "x", "category": "Software", "amount": "1.005"}},
+		{"create_expense", map[string]any{"vendor": "x", "category": "nope", "amount": "1"}},
+		{"log_time", map[string]any{"client_id": "junk", "duration": "1"}},
+		{"log_time", map[string]any{"client_id": cid, "duration": "25"}},
+		{"log_trip", map[string]any{"miles": "-1"}},
+		{"draft_invoice", map[string]any{"client_id": cid}},
+		{"record_payment", map[string]any{"invoice_id": invID, "amount": "1000000"}},
+		{"get_invoice", map[string]any{"invoice_id": "00000000-0000-0000-0000-000000000001"}},
+		{"search_time", map[string]any{"from": "yesterday"}},
+		{"pause_recurring_rule", map[string]any{"rule_id": ""}},
+	}
+	for _, b := range bad {
+		if _, msg := call(t, s, b.tool, b.args); msg == "" {
+			t.Errorf("%s %v succeeded", b.tool, b.args)
+		}
+	}
+
+	// Internal error text stays on the server.
+	if _, err := d.DB.Exec(`ALTER TABLE trips RENAME TO trips_gone`); err != nil {
+		t.Fatal(err)
+	}
+	if _, msg := call(t, s, "search_trips", map[string]any{}); msg != "something went wrong" {
+		t.Errorf("leaked: %q", msg)
+	}
+}
+
+func TestMCPReadOnlyToken(t *testing.T) {
+	app, d := newApp(t)
+	client, err := clients.Create(context.Background(), d.DB, clients.Input{Name: "Acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := listen(t, app)
+	s, err := connect(t, endpoint, newToken(t, d, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := toolNames(t, s)
+	for _, n := range writeTools {
+		if slices.Contains(names, n) {
+			t.Errorf("read-only token is offered %s", n)
+		}
+		if _, msg := call(t, s, n, map[string]any{"client_id": client.ID.String(), "duration": "1", "miles": "1"}); msg == "" {
+			t.Errorf("read-only token ran %s", n)
+		}
+	}
+	var rows int
+	err = d.DB.QueryRow(`SELECT (SELECT count(*) FROM time_entries) + (SELECT count(*) FROM trips)`).Scan(&rows)
+	if err != nil || rows != 0 {
+		t.Fatalf("read-only token wrote %d rows %v", rows, err)
+	}
+	must(t, s, "search_clients", map[string]any{})
+
+	// Revocation bites on the next request.
+	if _, err := d.DB.Exec(`UPDATE api_tokens SET revoked_at = now()`); err != nil {
+		t.Fatal(err)
+	}
+	if _, msg := call(t, s, "search_clients", map[string]any{}); msg == "" {
+		t.Error("revoked token still works")
+	}
+	for _, token := range []string{"", "ledger_wrong"} {
+		if _, err := connect(t, endpoint, token); err == nil {
+			t.Errorf("connected with %q", token)
+		}
+	}
+}
+
+func TestMCPAuth(t *testing.T) {
+	app, d := newApp(t)
+	good := newToken(t, d, true)
+	const initialize = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`
+	post := func(path, auth, origin, ip string) int {
+		t.Helper()
+		req, _ := http.NewRequest("POST", path, strings.NewReader(initialize))
+		req.Host = "books.test"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		for k, v := range map[string]string{"Authorization": auth, "Origin": origin, "X-Real-IP": ip} {
+			if v != "" {
+				req.Header.Set(k, v)
+			}
+		}
+		res, err := app.Test(req, -1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.StatusCode
+	}
+	ok := "Bearer " + good
+	for _, c := range []struct {
+		auth, origin string
+		want         int
+	}{
+		{ok, "", 200},
+		{ok, base, 200},
+		{"bearer " + good, "", 200},
+		{ok, "https://evil.example", 403},
+		{ok, "null", 403},
+		{"", "", 401},
+		{good, "", 401},
+		{"Basic " + good, "", 401},
+		{"Bearer nope", "", 401},
+	} {
+		if got := post("/mcp", c.auth, c.origin, ""); got != c.want {
+			t.Errorf("auth=%.12q origin=%q: %d, want %d", c.auth, c.origin, got, c.want)
+		}
+	}
+
+	// The exemption is exactly /mcp.
+	for _, path := range []string{"/mcp/", "/MCP", "/mcp/x", "/mcpx"} {
+		if got := post(path, ok, base, ""); got != 401 {
+			t.Errorf("POST %s: %d", path, got)
+		}
+		if got := post(path, ok, "https://evil.example", ""); got != 403 {
+			t.Errorf("POST %s foreign: %d", path, got)
+		}
+	}
+
+	for range 10 {
+		if got := post("/mcp", "Bearer ledger_guess", "", "9.9.9.9"); got != 401 {
+			t.Fatalf("guess: %d", got)
+		}
+	}
+	if got := post("/mcp", ok, "", "9.9.9.9"); got != 429 {
+		t.Errorf("limited: %d", got)
+	}
+	if got := post("/mcp", ok, "", "8.8.8.8"); got != 200 {
+		t.Errorf("other client: %d", got)
+	}
+}
+
+func TestTokenSettingsPage(t *testing.T) {
+	app, d := newApp(t)
+	res, _ := do(t, app, "POST", "/login", opts{form: addUser(t, d)})
+	cookie := cookieFrom(res).Value
+	const page = "/settings/tokens"
+
+	res, body := do(t, app, "POST", page, opts{cookie: cookie, form: url.Values{"name": {""}}})
+	if res.StatusCode != 422 || !strings.Contains(body, "Enter a name.") {
+		t.Fatalf("empty name: %d", res.StatusCode)
+	}
+	res, body = do(t, app, "POST", page, opts{cookie: cookie, form: url.Values{"name": {"Laptop"}}})
+	secret := regexp.MustCompile(`ledger_[\w-]{43}`).FindString(body)
+	if res.StatusCode != 200 || secret == "" {
+		t.Fatalf("create: %d", res.StatusCode)
+	}
+	tok, err := apitokens.Authenticate(context.Background(), d.DB, secret, d.Now())
+	if err != nil || tok.CanWrite {
+		t.Fatalf("token: %+v %v", tok, err)
+	}
+	res, body = do(t, app, "GET", page, opts{cookie: cookie})
+	if res.StatusCode != 200 || strings.Contains(body, secret) || !strings.Contains(body, "Laptop") {
+		t.Fatalf("list: %d", res.StatusCode)
+	}
+
+	revoke := page + "/" + tok.ID.String() + "/revoke"
+	if res, _ := do(t, app, "GET", revoke, opts{cookie: cookie}); res.StatusCode != 200 {
+		t.Fatalf("confirm: %d", res.StatusCode)
+	}
+	if res, _ := do(t, app, "POST", revoke, opts{cookie: cookie, headers: map[string]string{"Origin": "https://evil.example"}}); res.StatusCode != 403 {
+		t.Fatalf("cross-origin revoke: %d", res.StatusCode)
+	}
+	if res, _ := do(t, app, "POST", revoke, opts{cookie: cookie}); res.StatusCode != 303 {
+		t.Fatalf("revoke: %d", res.StatusCode)
+	}
+	if _, err := apitokens.Authenticate(context.Background(), d.DB, secret, d.Now()); err == nil {
+		t.Error("revoked token works")
+	}
+	if res, _ := do(t, app, "GET", page+"/junk/revoke", opts{cookie: cookie}); res.StatusCode != 404 {
+		t.Errorf("junk id: %d", res.StatusCode)
+	}
+}

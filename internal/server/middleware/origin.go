@@ -16,6 +16,10 @@ func SameOrigin(baseURL string) (fiber.Handler, error) {
 		return nil, fmt.Errorf("APP_BASE_URL %q must be a URL such as https://books.example.com", baseURL)
 	}
 	return func(c *fiber.Ctx) error {
+		// MCP takes a bearer token, never a cookie, and checks Origin itself.
+		if c.Path() == MCPPath {
+			return c.Next()
+		}
 		switch c.Method() {
 		case fiber.MethodGet, fiber.MethodHead, fiber.MethodOptions, fiber.MethodTrace:
 			return c.Next()
