@@ -5,7 +5,7 @@ Postgres 13 and nginx.
 
 ## Before
 
-- A DNS record for `books.example.com` pointing at the server.
+- A DNS record for `ledger.example.com` pointing at the server.
 - A Mailgun sending domain and API key.
 - A private Cloudflare R2 bucket and an API token limited to it (Object Read & Write).
 - Port 8080 free on the server (`ss -ltn`). If not, change `PORT` and `deploy/nginx.conf`.
@@ -27,7 +27,7 @@ Copy the repo to the server, then `cp .env.example .env`, `chmod 600 .env` and s
 |---|---|
 | `APP_ENV` | `production` (backups run only with exactly this) |
 | `PORT` | `8080` |
-| `APP_BASE_URL` | `https://books.example.com` |
+| `APP_BASE_URL` | `https://ledger.example.com` |
 | `DB_HOST` `DB_PORT` | `localhost` `5432` |
 | `DB_DATABASE` `DB_USERNAME` `DB_PASSWORD` | from step 1 |
 | `MG_DOMAIN` `MG_KEY` `MG_FROM` | from Mailgun |
@@ -46,10 +46,10 @@ docker compose run --rm --entrypoint ./createuser web -email you@example.com
 ## 4. nginx and TLS
 
 ```sh
-sudo cp deploy/nginx.conf /etc/nginx/sites-available/books.example.com
-sudo ln -s /etc/nginx/sites-available/books.example.com /etc/nginx/sites-enabled/
+sudo cp deploy/nginx.conf /etc/nginx/sites-available/ledger.example.com
+sudo ln -s /etc/nginx/sites-available/ledger.example.com /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
-sudo certbot --nginx -d books.example.com
+sudo certbot --nginx -d ledger.example.com
 ```
 
 Keep `proxy_set_header X-Real-IP $remote_addr;` (the login rate limit depends on it) and
@@ -57,7 +57,7 @@ Keep `proxy_set_header X-Real-IP $remote_addr;` (the login rate limit depends on
 
 ## 5. Check
 
-- `https://books.example.com/health` answers, and signing in works.
+- `https://ledger.example.com/health` answers, and signing in works.
 - In Settings, set the business name, email (replies to invoices go there) and timezone.
 - Email yourself a test invoice, then void it.
 

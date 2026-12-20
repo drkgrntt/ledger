@@ -25,7 +25,7 @@ Sending an invoice emails it to the client with the PDF attached. There is no pu
 | Cash-basis P&L (income counts when paid) | Report queries change |
 | USD only | Add a currency column before import |
 | One person, one business | Significant rework |
-| Subdomain `books.example.com` | Config only |
+| Subdomain `ledger.example.com` | Config only |
 
 ## Stack
 
