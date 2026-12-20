@@ -3,3 +3,8 @@ tmp/
 main
 *_templ.go
 .claude/
+.env.*
+!.env.example
+# Exports hold real financial data.
+*.csv
+!**/testdata/*.csv

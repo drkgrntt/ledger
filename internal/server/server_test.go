@@ -133,7 +133,7 @@ func TestRouteWalkCanFail(t *testing.T) {
 
 func TestSignedOut(t *testing.T) {
 	app, _ := newApp(t)
-	for _, path := range []string{"/", "/clients", "/nope", "/LOGIN", "/login/", "/static", "/static/../clients"} {
+	for _, path := range []string{"/", "/clients", "/nope", "/LOGIN", "/login/", "/static", "/static/nope", "/static/../clients"} {
 		res, _ := do(t, app, "GET", path, opts{})
 		if res.StatusCode != 303 && res.StatusCode != 404 {
 			t.Errorf("GET %s: %d", path, res.StatusCode)
@@ -308,5 +308,14 @@ func TestPublicRoutesAndHeaders(t *testing.T) {
 	d.DB.Close()
 	if res, body := do(t, app, "GET", "/health", opts{}); res.StatusCode != 503 || body != "down" {
 		t.Errorf("health with db closed: %d %q", res.StatusCode, body)
+	}
+}
+
+// A route added later must not be reachable through the public /static prefix.
+func TestStaticDoesNotFallThrough(t *testing.T) {
+	app, _ := newApp(t)
+	app.Get("/:a/:b", func(c *fiber.Ctx) error { return c.SendString("secret") })
+	if res, body := do(t, app, "GET", "/static/nope", opts{}); res.StatusCode != 404 || body == "secret" {
+		t.Errorf("fell through: %d %q", res.StatusCode, body)
 	}
 }

@@ -34,7 +34,8 @@ In Docker: `docker compose run --rm --entrypoint ./createuser web -email you@exa
 | `APP_BASE_URL` | scheme and host that writes must come from |
 | `DB_HOST` `DB_PORT` `DB_DATABASE` `DB_USERNAME` `DB_PASSWORD` | Postgres |
 
-nginx must set `X-Real-IP`; the login rate limit keys on it.
+nginx must **overwrite** the header (`proxy_set_header X-Real-IP $remote_addr;`). The login
+rate limit keys on it, so a client-supplied value would bypass the limit.
 
 ## Conventions for feature work
 
