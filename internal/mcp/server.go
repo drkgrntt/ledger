@@ -89,6 +89,7 @@ func (t tools) newServer(canWrite bool) *sdk.Server {
 		}
 	})
 	t.addReadTools(s)
+	t.addReportTools(s)
 	if canWrite {
 		t.addWriteTools(s)
 	}

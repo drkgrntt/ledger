@@ -391,3 +391,27 @@ func TestTokenSettingsPage(t *testing.T) {
 		t.Errorf("junk id: %d", res.StatusCode)
 	}
 }
+
+func TestMCPProfitAndLoss(t *testing.T) {
+	app, d := newApp(t)
+	for _, q := range []string{
+		`INSERT INTO expenses (spent_on, amount_cents) VALUES ('2025-12-31', 700), ('2025-06-01', 300), ('2026-01-01', 9999)`,
+	} {
+		if _, err := d.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := connect(t, listen(t, app), newToken(t, d, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := must(t, s, "profit_and_loss", map[string]any{"from": "2025-01-01", "to": "2025-12-31"})
+	for key, want := range map[string]float64{"income": 0, "expenses": 1000, "net": -1000} {
+		if got := out[key].(map[string]any)["cents"]; got != want {
+			t.Errorf("%s = %v, want %v", key, got, want)
+		}
+	}
+	if _, msg := call(t, s, "profit_and_loss", map[string]any{"from": "2025-12-31", "to": "2025-01-01"}); msg == "" {
+		t.Error("reversed range accepted")
+	}
+}
