@@ -1,8 +1,275 @@
 package views
 
-templ Time() {
+import (
+	"strconv"
+	"time"
+
+	"ledger/internal/clients"
+	"ledger/internal/money"
+	"ledger/internal/timetracking"
+)
+
+// TimeForm holds an entry or timer form as typed. ClientID and ProjectID are ids.
+type TimeForm struct {
+	ClientID, ProjectID, Date, Duration, Note string
+	Billable                                  bool
+}
+
+// TimePickers are the choices a time form offers.
+type TimePickers struct {
+	Clients  []clients.Client
+	Projects []clients.Project
+}
+
+// TimeTimer is the running timer as of the page load. Entry is nil when idle.
+type TimeTimer struct {
+	Entry   *timetracking.Entry
+	Elapsed int64 // seconds
+}
+
+// NewTimeTimer measures e at now.
+func NewTimeTimer(e *timetracking.Entry, now time.Time) TimeTimer {
+	t := TimeTimer{Entry: e}
+	if e != nil {
+		t.Elapsed = e.Elapsed(now)
+	}
+	return t
+}
+
+// TimePage is everything the time screen shows.
+type TimePage struct {
+	Timer         TimeTimer
+	Pickers       TimePickers
+	Start, New    TimeForm
+	StartError    string
+	NewError      string
+	From, To      string
+	ClientID      string
+	FilterClients []clients.Client // includes archived: history refers to them
+	FilterError   string
+	Entries       []timetracking.Entry
+	Totals        timetracking.Totals
+	PrevURL       string
+	NextURL       string
+}
+
+func timeClock(secs int64) string {
+	pad := func(n int64) string {
+		if n < 10 {
+			return "0" + strconv.FormatInt(n, 10)
+		}
+		return strconv.FormatInt(n, 10)
+	}
+	return pad(secs/3600) + ":" + pad(secs/60%60) + ":" + pad(secs%60)
+}
+
+func timeHours(secs int64) string {
+	return timetracking.FormatDuration(secs - secs%60)
+}
+
+func timeTitle(e timetracking.Entry) string {
+	if e.ProjectName == "" {
+		return e.ClientName
+	}
+	return e.ClientName + " · " + e.ProjectName
+}
+
+templ timeClientSelect(prefix, selected string, list []clients.Client) {
+	<div class="field">
+		<label for={ prefix + "-client" }>Client</label>
+		<select id={ prefix + "-client" } name="client_id" required data-time-client>
+			<option value="">Choose a client</option>
+			for _, c := range list {
+				<option value={ c.ID.String() } selected?={ c.ID.String() == selected }>{ c.Name }</option>
+			}
+		</select>
+	</div>
+}
+
+// The options carry their client so time.js can narrow them. The server checks
+// the pairing either way.
+templ timePickerFields(prefix string, f TimeForm, p TimePickers) {
+	@timeClientSelect(prefix, f.ClientID, p.Clients)
+	<div class="field">
+		<label for={ prefix + "-project" }>Project</label>
+		<select id={ prefix + "-project" } name="project_id" data-time-project>
+			<option value="">No project</option>
+			for _, pr := range p.Projects {
+				<option value={ pr.ID.String() } data-client={ pr.ClientID.String() } selected?={ pr.ID.String() == f.ProjectID }>
+					{ pr.ClientName + " · " + pr.Name }
+				</option>
+			}
+		</select>
+	</div>
+}
+
+templ timeNoteField(prefix, note string) {
+	<div class="field">
+		<label for={ prefix + "-note" }>Note</label>
+		<textarea id={ prefix + "-note" } name="note" rows="2" maxlength="2000">{ note }</textarea>
+	</div>
+}
+
+templ timeEntryFields(f TimeForm, p TimePickers) {
+	@timePickerFields("entry", f, p)
+	@FormField("Date", "date", "date", f.Date, templ.Attributes{"required": true})
+	@FormField("Duration (1.5, 1:30 or 90m)", "duration", "text", f.Duration, templ.Attributes{"required": true, "autocomplete": "off"})
+	@timeNoteField("entry", f.Note)
+	<label class="time-check">
+		<input type="checkbox" name="billable" value="1" checked?={ f.Billable }/>
+		Billable
+	</label>
+}
+
+// TimeRunning is the running timer block. back is the page to return to. The
+// page must load time.js, once: a second copy would confirm every delete twice.
+templ TimeRunning(t TimeTimer, back string) {
+	if t.Entry != nil {
+		<section class="time-running" aria-label="Running timer">
+			<div class="time-clock" data-time-elapsed={ strconv.FormatInt(t.Elapsed, 10) }>{ timeClock(t.Elapsed) }</div>
+			<div class="time-title">{ timeTitle(*t.Entry) }</div>
+			if t.Entry.Note != "" {
+				<div class="time-note">{ t.Entry.Note }</div>
+			}
+			<div class="actions">
+				<form method="post" action={ templ.SafeURL("/time/timer/" + t.Entry.ID.String() + "/stop") }>
+					<input type="hidden" name="back" value={ back }/>
+					<button type="submit">Stop</button>
+				</form>
+				<form method="post" action={ templ.SafeURL("/time/timer/" + t.Entry.ID.String() + "/discard") } data-time-confirm="Discard this timer?">
+					<input type="hidden" name="back" value={ back }/>
+					<button type="submit" class="button-danger">Discard</button>
+				</form>
+			</div>
+		</section>
+	}
+}
+
+templ Time(p TimePage) {
 	@Layout("Time", "/time") {
 		@PageHeader("Time")
-		@EmptyState("Nothing here yet.")
+		@ErrorMessage(p.StartError)
+		@TimeRunning(p.Timer, "/time")
+		<details class="time-panel" open?={ p.Timer.Entry == nil || p.StartError != "" }>
+			<summary>Start a timer</summary>
+			<form class="form" method="post" action="/time/timer/start">
+				@timePickerFields("timer", p.Start, p.Pickers)
+				@timeNoteField("timer", p.Start.Note)
+				<div class="actions">
+					<button type="submit">Start timer</button>
+				</div>
+			</form>
+		</details>
+		<details class="time-panel" open?={ p.NewError != "" }>
+			<summary>Add time</summary>
+			@ErrorMessage(p.NewError)
+			<form class="form" method="post" action="/time">
+				@timeEntryFields(p.New, p.Pickers)
+				<div class="actions">
+					<button type="submit">Save entry</button>
+				</div>
+			</form>
+		</details>
+		<h2>Entries</h2>
+		@ErrorMessage(p.FilterError)
+		<form class="form time-filter" method="get" action="/time">
+			@FormField("From", "from", "date", p.From, nil)
+			@FormField("To", "to", "date", p.To, nil)
+			<div class="field">
+				<label for="client">Client</label>
+				<select id="client" name="client">
+					<option value="">All clients</option>
+					for _, c := range p.FilterClients {
+						<option value={ c.ID.String() } selected?={ c.ID.String() == p.ClientID }>{ c.Name }</option>
+					}
+				</select>
+			</div>
+			<button type="submit" class="button-quiet">Filter</button>
+		</form>
+		<dl class="time-totals">
+			<div>
+				<dt>Hours</dt>
+				<dd>{ timeHours(p.Totals.Seconds) }</dd>
+			</div>
+			<div>
+				<dt>Billable</dt>
+				<dd>{ timeHours(p.Totals.BillableSeconds) }</dd>
+			</div>
+			<div>
+				<dt>Unbilled</dt>
+				<dd>${ money.Format(p.Totals.UnbilledCents) }</dd>
+			</div>
+		</dl>
+		if len(p.Entries) == 0 {
+			@EmptyState("No time in this range.")
+		} else {
+			<ul class="time-list">
+				for _, e := range p.Entries {
+					@timeRow(e)
+				}
+			</ul>
+		}
+		<div class="actions">
+			if p.PrevURL != "" {
+				<a class="button button-quiet" href={ templ.SafeURL(p.PrevURL) }>Newer</a>
+			}
+			if p.NextURL != "" {
+				<a class="button button-quiet" href={ templ.SafeURL(p.NextURL) }>Older</a>
+			}
+		</div>
+		<script src="/static/js/time.js" defer></script>
+	}
+}
+
+templ timeRow(e timetracking.Entry) {
+	<li>
+		<div class="time-row-head">
+			<span class="time-title">{ timeTitle(e) }</span>
+			<span class="time-duration">
+				if e.Running() {
+					Running
+				} else {
+					{ timeHours(e.DurationSeconds) }
+				}
+			</span>
+		</div>
+		if e.Note != "" {
+			<div class="time-note">{ e.Note }</div>
+		}
+		<div class="time-row-foot">
+			<span>
+				{ e.WorkDate.String() }
+				if !e.Billable {
+					· Not billable
+				}
+				if e.Locked() {
+					· Invoiced
+				}
+				if e.DurationSeconds > timetracking.MaxDuration {
+					· <strong class="time-long">Over 24h, please fix</strong>
+				}
+			</span>
+			if !e.Locked() && !e.Running() {
+				<a href={ templ.SafeURL("/time/" + e.ID.String() + "/edit") }>Edit</a>
+			}
+		</div>
+	</li>
+}
+
+templ TimeEdit(id string, f TimeForm, p TimePickers, message string) {
+	@Layout("Edit time", "/time") {
+		@PageHeader("Edit time")
+		@ErrorMessage(message)
+		<form class="form" method="post" action={ templ.SafeURL("/time/" + id) }>
+			@timeEntryFields(f, p)
+			<div class="actions">
+				<button type="submit">Save</button>
+				<a class="button button-quiet" href="/time">Cancel</a>
+			</div>
+		</form>
+		<form class="time-delete" method="post" action={ templ.SafeURL("/time/" + id + "/delete") } data-time-confirm="Delete this entry?">
+			<button type="submit" class="button-danger">Delete entry</button>
+		</form>
+		<script src="/static/js/time.js" defer></script>
 	}
 }

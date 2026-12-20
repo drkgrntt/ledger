@@ -1,1 +1,29 @@
 /* Styles for the time pages only. Shared styles go in app.css. */
+.time-running,
+.time-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.time-running { border-color: var(--accent); }
+.time-clock { font-size: 2rem; font-variant-numeric: tabular-nums; }
+.time-title { font-weight: 600; overflow-wrap: anywhere; }
+.time-note { white-space: pre-line; overflow-wrap: anywhere; margin-bottom: var(--space-2); }
+.time-panel summary { cursor: pointer; font-weight: 600; }
+.time-panel[open] summary { margin-bottom: var(--space-3); }
+.time-check { display: flex; gap: var(--space-2); align-items: center; }
+.time-filter { flex-flow: row wrap; align-items: end; }
+.time-filter .field { flex: 1 1 9rem; min-width: 0; }
+.time-totals { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+.time-totals dt { color: var(--muted); font-size: 0.875rem; }
+.time-totals dd { margin: 0; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.time-list { list-style: none; padding: 0; }
+.time-list li { padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
+.time-row-head,
+.time-row-foot { display: flex; justify-content: space-between; gap: var(--space-3); }
+.time-row-foot { color: var(--muted); font-size: 0.875rem; }
+.time-duration { font-variant-numeric: tabular-nums; }
+.time-long { color: var(--danger); }
+.time-delete { margin-top: var(--space-4); }
