@@ -1,8 +1,190 @@
 package views
 
-templ Expenses() {
+import (
+	"strconv"
+
+	"ledger/internal/expenses"
+	"ledger/internal/money"
+)
+
+// ExpenseOption is one choice in a select.
+type ExpenseOption struct{ Value, Label string }
+
+// ExpenseChoices fills the pickers on the expense and recurring forms.
+type ExpenseChoices struct {
+	Categories []ExpenseOption
+	Clients    []ExpenseOption
+	Vendors    []ExpenseOption
+}
+
+// ExpenseForm holds the fields as typed, so a rejected form keeps them.
+type ExpenseForm struct {
+	Date, Vendor, CategoryID, ClientID, Amount, Tax, Note string
+}
+
+// ExpenseList is the list page. PrevURL and NextURL are "" at the ends.
+type ExpenseList struct {
+	From, To, CategoryID, VendorID, ClientID string
+	Page                                     expenses.Page
+	PrevURL, NextURL, Error                  string
+}
+
+templ ExpensesList(v ExpenseList, c ExpenseChoices) {
 	@Layout("Expenses", "/expenses") {
-		@PageHeader("Expenses")
-		@EmptyState("Nothing here yet.")
+		@PageHeader("Expenses") {
+			<a class="button" href="/expenses/new">Add expense</a>
+		}
+		@ErrorMessage(v.Error)
+		<form method="get" action="/expenses" class="expense-filters">
+			@FormField("From", "from", "date", v.From, nil)
+			@FormField("To", "to", "date", v.To, nil)
+			@expenseSelect("Category", "category", v.CategoryID, "All", c.Categories)
+			@expenseSelect("Vendor", "vendor", v.VendorID, "All", c.Vendors)
+			@expenseSelect("Client", "client", v.ClientID, "All", c.Clients)
+			<button type="submit">Filter</button>
+		</form>
+		if v.Error == "" {
+			<p class="expense-totals">
+				{ strconv.Itoa(v.Page.Count) } expenses · total <strong>{ money.Format(v.Page.TotalCents) }</strong> · tax { money.Format(v.Page.TaxCents) }
+			</p>
+			if len(v.Page.Items) == 0 {
+				@EmptyState("No expenses match.")
+			} else {
+				@TableWrap() {
+					<thead>
+						<tr><th>Date</th><th>Vendor</th><th class="num">Amount</th><th>Category</th><th>Client</th></tr>
+					</thead>
+					<tbody>
+						for _, e := range v.Page.Items {
+							<tr>
+								<td><a href={ templ.SafeURL("/expenses/" + e.ID.String()) }>{ e.SpentOn.String() }</a></td>
+								<td>{ e.Vendor }</td>
+								<td class="num">{ money.Format(e.AmountCents) }</td>
+								<td>{ e.Category }</td>
+								<td>{ e.Client }</td>
+							</tr>
+						}
+					</tbody>
+				}
+			}
+			@expensePager(v.Page.Page, v.Page.Pages, v.PrevURL, v.NextURL)
+		}
+	}
+}
+
+templ expensePager(page, pages int, prev, next string) {
+	if pages > 1 {
+		<nav class="expense-pager" aria-label="Pages">
+			if prev != "" {
+				<a href={ templ.SafeURL(prev) }>Previous</a>
+			}
+			<span>Page { strconv.Itoa(page) } of { strconv.Itoa(pages) }</span>
+			if next != "" {
+				<a href={ templ.SafeURL(next) }>Next</a>
+			}
+		</nav>
+	}
+}
+
+templ expenseSelect(label, name, selected, empty string, options []ExpenseOption) {
+	<div class="field">
+		<label for={ name }>{ label }</label>
+		<select id={ name } name={ name }>
+			<option value="">{ empty }</option>
+			for _, o := range options {
+				<option value={ o.Value } selected?={ o.Value == selected }>{ o.Label }</option>
+			}
+		</select>
+	</div>
+}
+
+// expenseChargeFields are the inputs expenses and recurring charges share.
+templ expenseChargeFields(vendor, categoryID, clientID, amount, tax, note string, c ExpenseChoices) {
+	@FormField("Vendor", "vendor", "text", vendor, templ.Attributes{"required": true, "maxlength": "200", "list": "expense-vendors", "autocomplete": "off"})
+	<datalist id="expense-vendors">
+		for _, o := range c.Vendors {
+			<option value={ o.Label }></option>
+		}
+	</datalist>
+	@expenseSelect("Category", "category", categoryID, "Choose…", c.Categories)
+	if len(c.Categories) == 0 {
+		<p><a href="/settings/categories">Add a category first.</a></p>
+	}
+	@expenseSelect("Client (optional)", "client", clientID, "None", c.Clients)
+	// No inputmode: the iOS decimal keypad has no minus sign for refunds.
+	@FormField("Amount paid, tax included (negative for a refund)", "amount", "text", amount, templ.Attributes{"required": true, "autocomplete": "off"})
+	@FormField("Tax part of that amount (optional)", "tax", "text", tax, templ.Attributes{"autocomplete": "off"})
+	<div class="field">
+		<label for="note">Note</label>
+		<textarea id="note" name="note" rows="3" maxlength="2000">{ note }</textarea>
+	</div>
+}
+
+templ ExpensesNew(f ExpenseForm, c ExpenseChoices, message string) {
+	@Layout("Add expense", "/expenses") {
+		@PageHeader("Add expense")
+		@ErrorMessage(message)
+		<form method="post" action="/expenses" class="form">
+			@FormField("Date", "date", "date", f.Date, templ.Attributes{"required": true})
+			@expenseChargeFields(f.Vendor, f.CategoryID, f.ClientID, f.Amount, f.Tax, f.Note, c)
+			<p>You can attach receipts after saving.</p>
+			<button type="submit">Save</button>
+		</form>
+	}
+}
+
+templ ExpensesEdit(e expenses.Expense, f ExpenseForm, c ExpenseChoices, receipts []expenses.Receipt, message string) {
+	@Layout("Expense", "/expenses") {
+		@PageHeader("Expense") {
+			<a class="button button-danger" href={ templ.SafeURL("/expenses/" + e.ID.String() + "/delete") }>Delete</a>
+		}
+		@ErrorMessage(message)
+		<form method="post" action={ templ.SafeURL("/expenses/" + e.ID.String()) } class="form">
+			@FormField("Date", "date", "date", f.Date, templ.Attributes{"required": true})
+			@expenseChargeFields(f.Vendor, f.CategoryID, f.ClientID, f.Amount, f.Tax, f.Note, c)
+			<button type="submit">Save</button>
+		</form>
+		<h2>Receipts</h2>
+		if len(receipts) == 0 {
+			@EmptyState("No receipts.")
+		} else {
+			<ul class="expense-receipts">
+				for _, r := range receipts {
+					<li>
+						<a href={ templ.SafeURL("/expenses/" + e.ID.String() + "/receipts/" + r.ID.String()) }>{ r.Filename }</a>
+						<span>{ expenseFileSize(r.Size) }</span>
+						<a href={ templ.SafeURL("/expenses/" + e.ID.String() + "/receipts/" + r.ID.String() + "/delete") }>Remove</a>
+					</li>
+				}
+			</ul>
+		}
+		<form method="post" action={ templ.SafeURL("/expenses/" + e.ID.String() + "/receipts") } enctype="multipart/form-data" class="form">
+			<div class="field">
+				<label for="receipt">Add a receipt (JPEG, PNG, WEBP, GIF or PDF, up to 10 MB)</label>
+				<input id="receipt" name="receipt" type="file" accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" required/>
+			</div>
+			<button type="submit">Upload</button>
+		</form>
+	}
+}
+
+func expenseFileSize(n int64) string {
+	if n < 1<<20 {
+		return strconv.FormatInt((n+1023)/1024, 10) + " KB"
+	}
+	tenths := n * 10 / (1 << 20)
+	return strconv.FormatInt(tenths/10, 10) + "." + strconv.FormatInt(tenths%10, 10) + " MB"
+}
+
+// ExpensesConfirm asks before a delete. It is shared with the other pages of
+// this area.
+templ ExpensesConfirm(active, title, message, action, cancel string) {
+	@Layout(title, active) {
+		@PageHeader(title)
+		<p>{ message }</p>
+		<form method="post" action={ templ.SafeURL(action) } class="actions">
+			<button type="submit" class="button-danger">Delete</button>
+			<a class="button button-quiet" href={ templ.SafeURL(cancel) }>Cancel</a>
+		</form>
 	}
 }

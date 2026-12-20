@@ -1,0 +1,54 @@
+package views
+
+import "ledger/internal/mileage"
+
+// MileageRateForm holds the fields as typed.
+type MileageRateForm struct{ From, Cents string }
+
+templ mileageRateFields(f MileageRateForm) {
+	@FormField("Starts on", "effective_from", "date", f.From, templ.Attributes{"required": true})
+	@FormField("Cents per mile", "cents_per_mile", "text", f.Cents, templ.Attributes{"required": true, "inputmode": "decimal", "autocomplete": "off"})
+}
+
+templ MileageRateList(rates []mileage.Rate, f MileageRateForm, message string) {
+	@Layout("Mileage rates", "/settings") {
+		@PageHeader("Mileage rates")
+		@ErrorMessage(message)
+		<p class="mileage-hint">Each trip uses the latest rate that had started on the day it was driven.</p>
+		if len(rates) == 0 {
+			@EmptyState("No rates yet.")
+		} else {
+			@TableWrap() {
+				<thead>
+					<tr><th>Starts on</th><th class="num">Cents per mile</th></tr>
+				</thead>
+				<tbody>
+					for _, r := range rates {
+						<tr>
+							<td><a href={ templ.SafeURL("/settings/mileage-rates/" + r.ID.String()) }>{ r.EffectiveFrom.String() }</a></td>
+							<td class="num">{ r.CentsPerMile }</td>
+						</tr>
+					}
+				</tbody>
+			}
+		}
+		<h2>Add rate</h2>
+		<form method="post" action="/settings/mileage-rates" class="form">
+			@mileageRateFields(f)
+			<button type="submit">Add</button>
+		</form>
+	}
+}
+
+templ MileageRateEdit(id string, f MileageRateForm, message string) {
+	@Layout("Mileage rate", "/settings") {
+		@PageHeader("Mileage rate") {
+			<a class="button button-danger" href={ templ.SafeURL("/settings/mileage-rates/" + id + "/delete") }>Delete</a>
+		}
+		@ErrorMessage(message)
+		<form method="post" action={ templ.SafeURL("/settings/mileage-rates/" + id) } class="form">
+			@mileageRateFields(f)
+			<button type="submit">Save</button>
+		</form>
+	}
+}

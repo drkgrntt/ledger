@@ -1,8 +1,100 @@
 package views
 
-templ Mileage() {
+import (
+	"strconv"
+
+	"ledger/internal/mileage"
+	"ledger/internal/money"
+)
+
+// MileageForm holds the fields as typed.
+type MileageForm struct {
+	Date, Miles, Origin, Destination, Purpose, ClientID string
+}
+
+// MileageList is one year's trips.
+type MileageList struct {
+	Year             string
+	Page             mileage.Page
+	Deduction        mileage.Deduction
+	PrevURL, NextURL string
+	Error            string
+}
+
+templ MileageTrips(v MileageList) {
 	@Layout("Mileage", "/mileage") {
-		@PageHeader("Mileage")
-		@EmptyState("Nothing here yet.")
+		@PageHeader("Mileage") {
+			<a class="button" href="/mileage/new">Add trip</a>
+		}
+		@ErrorMessage(v.Error)
+		<form method="get" action="/mileage" class="mileage-year">
+			@FormField("Year", "year", "number", v.Year, templ.Attributes{"min": "1900", "max": "9999"})
+			<button type="submit">Show</button>
+		</form>
+		if v.Error == "" {
+			<p class="mileage-totals">
+				{ strconv.Itoa(v.Page.Count) } trips · <strong>{ v.Page.Miles } miles</strong> · deduction <strong>{ money.Format(v.Deduction.TotalCents) }</strong>
+			</p>
+			if v.Deduction.HasUnrated {
+				<p class="error">
+					{ v.Deduction.UnratedMiles } miles have no rate and are not in the deduction. <a href="/settings/mileage-rates">Add a rate</a>.
+				</p>
+			}
+			if len(v.Page.Items) == 0 {
+				@EmptyState("No trips this year.")
+			} else {
+				@TableWrap() {
+					<thead>
+						<tr><th>Date</th><th class="num">Miles</th><th>Purpose</th><th>From</th><th>To</th><th>Client</th></tr>
+					</thead>
+					<tbody>
+						for _, t := range v.Page.Items {
+							<tr>
+								<td><a href={ templ.SafeURL("/mileage/" + t.ID.String()) }>{ t.DrivenOn.String() }</a></td>
+								<td class="num">{ t.Miles }</td>
+								<td>{ t.Purpose }</td>
+								<td>{ t.Origin }</td>
+								<td>{ t.Destination }</td>
+								<td>{ t.Client }</td>
+							</tr>
+						}
+					</tbody>
+				}
+			}
+			@expensePager(v.Page.Page, v.Page.Pages, v.PrevURL, v.NextURL)
+		}
+	}
+}
+
+templ mileageFields(f MileageForm, clients []ExpenseOption) {
+	@FormField("Date", "date", "date", f.Date, templ.Attributes{"required": true})
+	@FormField("Miles", "miles", "text", f.Miles, templ.Attributes{"required": true, "inputmode": "decimal", "autocomplete": "off"})
+	@FormField("From", "origin", "text", f.Origin, templ.Attributes{"maxlength": "500"})
+	@FormField("To", "destination", "text", f.Destination, templ.Attributes{"maxlength": "500"})
+	@FormField("Purpose", "purpose", "text", f.Purpose, templ.Attributes{"maxlength": "500"})
+	@expenseSelect("Client (optional)", "client", f.ClientID, "None", clients)
+}
+
+templ MileageNew(f MileageForm, clients []ExpenseOption, message string) {
+	@Layout("Add trip", "/mileage") {
+		@PageHeader("Add trip")
+		@ErrorMessage(message)
+		<form method="post" action="/mileage" class="form">
+			@mileageFields(f, clients)
+			<button type="submit">Save</button>
+		</form>
+	}
+}
+
+templ MileageEdit(id string, f MileageForm, clients []ExpenseOption, message string) {
+	@Layout("Trip", "/mileage") {
+		@PageHeader("Trip") {
+			<a class="button button-danger" href={ templ.SafeURL("/mileage/" + id + "/delete") }>Delete</a>
+		}
+		@ErrorMessage(message)
+		<form method="post" action={ templ.SafeURL("/mileage/" + id) } class="form">
+			@mileageFields(f, clients)
+			<button type="submit">Save</button>
+		</form>
 	}
 }
