@@ -1,0 +1,22 @@
+package views
+
+import (
+	"strings"
+
+	"ledger/internal/reports"
+)
+
+templ SettingsExport() {
+	@Layout("Export", "/settings") {
+		@PageHeader("Export")
+		<p>Amounts in these files ending in _cents are whole cents. Passwords, sign-in sessions and token hashes are never exported.</p>
+		<p><a class="button" href="/settings/export/receipts.zip">Download receipts (zip)</a></p>
+		<ul class="link-list">
+			for _, t := range reports.ExportTables {
+				<li>
+					<a href={ templ.SafeURL("/settings/export/tables/" + t.Name) }>{ strings.ReplaceAll(t.Name, "_", " ") } (CSV)</a>
+				</li>
+			}
+		</ul>
+	}
+}
