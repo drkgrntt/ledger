@@ -136,5 +136,25 @@ th, td {
 tbody tr:last-child td { border-bottom: 0; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 
+/* Wide lists: long names wrap, and narrow screens show each row as a card so
+   no money column is off screen. Cells need data-label. */
+.stack-list .cell-name { white-space: normal; overflow-wrap: anywhere; min-width: 9rem; }
+@media (max-width: 55.99rem) {
+  .stack-list thead { display: none; }
+  .stack-list table, .stack-list tbody { display: block; }
+  .stack-list tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3);
+    border-bottom: 1px solid var(--border);
+  }
+  .stack-list tbody tr:last-child { border-bottom: 0; }
+  .stack-list td { min-width: 0; padding: 0; border: 0; text-align: left; white-space: normal; }
+  .stack-list td::before { content: attr(data-label); display: block; color: var(--muted); font-size: 0.875rem; }
+  .stack-list td.cell-name { grid-column: 1 / -1; min-width: 0; }
+  .stack-list td:empty { display: none; }
+}
+
 .link-list { list-style: none; padding: 0; }
 .link-list a { display: block; padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }

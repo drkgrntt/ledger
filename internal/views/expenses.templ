@@ -50,22 +50,24 @@ templ ExpensesList(v ExpenseList, c ExpenseChoices) {
 			if len(v.Page.Items) == 0 {
 				@EmptyState("No expenses match.")
 			} else {
-				@TableWrap() {
-					<thead>
-						<tr><th>Date</th><th>Vendor</th><th class="num">Amount</th><th>Category</th><th>Client</th></tr>
-					</thead>
-					<tbody>
-						for _, e := range v.Page.Items {
-							<tr>
-								<td><a href={ templ.SafeURL("/expenses/" + e.ID.String()) }>{ e.SpentOn.String() }</a></td>
-								<td>{ e.Vendor }</td>
-								<td class="num">{ money.Format(e.AmountCents) }</td>
-								<td>{ e.Category }</td>
-								<td>{ e.Client }</td>
-							</tr>
-						}
-					</tbody>
-				}
+				<div class="stack-list">
+					@TableWrap() {
+						<thead>
+							<tr><th>Date</th><th>Vendor</th><th class="num">Amount</th><th>Category</th><th>Client</th></tr>
+						</thead>
+						<tbody>
+							for _, e := range v.Page.Items {
+								<tr>
+									<td data-label="Date"><a href={ templ.SafeURL("/expenses/" + e.ID.String()) }>{ e.SpentOn.String() }</a></td>
+									<td class="cell-name" data-label="Vendor">{ e.Vendor }</td>
+									<td class="num" data-label="Amount">{ money.Format(e.AmountCents) }</td>
+									<td class="cell-name" data-label="Category">{ e.Category }</td>
+									<td class="cell-name" data-label="Client">{ e.Client }</td>
+								</tr>
+							}
+						</tbody>
+					}
+				</div>
 			}
 			@expensePager(v.Page.Page, v.Page.Pages, v.PrevURL, v.NextURL)
 		}

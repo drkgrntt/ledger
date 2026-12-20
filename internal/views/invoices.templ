@@ -104,34 +104,36 @@ templ InvoiceList(d InvoiceListData) {
 		if len(d.Page.Invoices) == 0 {
 			@EmptyState("No invoices.")
 		} else {
-			@TableWrap() {
-				<thead>
-					<tr>
-						<th>Number</th>
-						<th>Client</th>
-						<th>Status</th>
-						<th>Issued</th>
-						<th>Due</th>
-						<th class="num">Total</th>
-						<th class="num">Balance</th>
-					</tr>
-				</thead>
-				<tbody>
-					for _, v := range d.Page.Invoices {
+			<div class="stack-list">
+				@TableWrap() {
+					<thead>
 						<tr>
-							<td><a href={ invoiceURL(v.ID.String(), "") }>{ v.Number }</a></td>
-							<td>{ v.ClientName }</td>
-							<td>
-								@invoiceBadge(v.DisplayStatus(d.Page.Today))
-							</td>
-							<td>{ v.IssuedOn.String() }</td>
-							<td>{ v.DueOn.String() }</td>
-							<td class="num">{ money.Format(v.TotalCents) }</td>
-							<td class="num">{ money.Format(v.BalanceCents()) }</td>
+							<th>Number</th>
+							<th>Client</th>
+							<th>Status</th>
+							<th>Issued</th>
+							<th>Due</th>
+							<th class="num">Total</th>
+							<th class="num">Balance</th>
 						</tr>
-					}
-				</tbody>
-			}
+					</thead>
+					<tbody>
+						for _, v := range d.Page.Invoices {
+							<tr>
+								<td data-label="Number"><a href={ invoiceURL(v.ID.String(), "") }>{ v.Number }</a></td>
+								<td class="cell-name" data-label="Client">{ v.ClientName }</td>
+								<td data-label="Status">
+									@invoiceBadge(v.DisplayStatus(d.Page.Today))
+								</td>
+								<td data-label="Issued">{ v.IssuedOn.String() }</td>
+								<td data-label="Due">{ v.DueOn.String() }</td>
+								<td class="num" data-label="Total">{ money.Format(v.TotalCents) }</td>
+								<td class="num" data-label="Balance">{ money.Format(v.BalanceCents()) }</td>
+							</tr>
+						}
+					</tbody>
+				}
+			</div>
 		}
 		<div class="invoice-pager">
 			if d.Page.Number > 1 {
