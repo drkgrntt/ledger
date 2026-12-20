@@ -1,8 +1,343 @@
 package views
 
-templ Invoices() {
+import (
+	"net/url"
+	"strconv"
+
+	"ledger/internal/clients"
+	"ledger/internal/invoicing"
+	"ledger/internal/money"
+)
+
+// InvoiceListData is the invoice list page.
+type InvoiceListData struct {
+	Page     invoicing.Page
+	Status   string
+	ClientID string
+	Clients  []clients.Client
+}
+
+// InvoiceFormLine holds a line's fields as typed.
+type InvoiceFormLine struct {
+	ID, Description, Quantity, Unit, TaxName, TaxRate string
+}
+
+// InvoiceFormData is the new and edit form. ID is "" for a new invoice.
+type InvoiceFormData struct {
+	ID, Number, ClientID, IssuedOn, DueOn, Notes, Error string
+	Lines                                               []InvoiceFormLine
+	Clients                                             []clients.Client
+}
+
+// InvoiceTimeData is the "new invoice from unbilled time" form.
+type InvoiceTimeData struct {
+	ClientID, From, To, Error string
+	Clients                   []clients.Client
+}
+
+// InvoiceShowData is one invoice with the forms that act on it.
+type InvoiceShowData struct {
+	Invoice invoicing.Invoice
+	Status  string // display status
+	Error   string
+	// Form values, kept when a submission is rejected.
+	Amount, PaidOn, Method, Note string
+	From, To                     string
+}
+
+var invoiceStatuses = []navItem{
+	{"", "All"}, {"unpaid", "Unpaid"}, {"overdue", "Overdue"}, {"partial", "Partial"},
+	{"paid", "Paid"}, {"draft", "Draft"}, {"sent", "Sent (any)"}, {"void", "Void"},
+}
+
+func invoiceURL(id string, suffix string) templ.SafeURL {
+	return templ.SafeURL("/invoices/" + id + suffix)
+}
+
+func invoiceListURL(d InvoiceListData, page int) templ.SafeURL {
+	q := url.Values{"page": {strconv.Itoa(page)}}
+	if d.Status != "" {
+		q.Set("status", d.Status)
+	}
+	if d.ClientID != "" {
+		q.Set("client_id", d.ClientID)
+	}
+	return templ.SafeURL("/invoices?" + q.Encode())
+}
+
+templ invoiceClientSelect(list []clients.Client, selected, blank string) {
+	<div class="field">
+		<label for="client_id">Client</label>
+		<select id="client_id" name="client_id">
+			<option value="">{ blank }</option>
+			for _, c := range list {
+				<option value={ c.ID.String() } selected?={ c.ID.String() == selected }>{ c.Name }</option>
+			}
+		</select>
+	</div>
+}
+
+templ invoiceBadge(status string) {
+	<span class={ "invoice-badge", "invoice-badge-" + status }>{ status }</span>
+}
+
+templ InvoiceList(d InvoiceListData) {
 	@Layout("Invoices", "/invoices") {
-		@PageHeader("Invoices")
-		@EmptyState("Nothing here yet.")
+		@PageHeader("Invoices") {
+			<a class="button" href="/invoices/new">New invoice</a>
+			<a class="button button-quiet" href="/invoices/from-time">From time</a>
+		}
+		<p class="invoice-outstanding">Outstanding: <strong>{ money.Format(d.Page.OutstandingCents) }</strong></p>
+		<form method="get" action="/invoices" class="invoice-filters">
+			<div class="field">
+				<label for="status">Status</label>
+				<select id="status" name="status">
+					for _, s := range invoiceStatuses {
+						<option value={ s.Path } selected?={ s.Path == d.Status }>{ s.Label }</option>
+					}
+				</select>
+			</div>
+			@invoiceClientSelect(d.Clients, d.ClientID, "All clients")
+			<button type="submit" class="button-quiet">Filter</button>
+		</form>
+		if len(d.Page.Invoices) == 0 {
+			@EmptyState("No invoices.")
+		} else {
+			@TableWrap() {
+				<thead>
+					<tr>
+						<th>Number</th>
+						<th>Client</th>
+						<th>Status</th>
+						<th>Issued</th>
+						<th>Due</th>
+						<th class="num">Total</th>
+						<th class="num">Balance</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, v := range d.Page.Invoices {
+						<tr>
+							<td><a href={ invoiceURL(v.ID.String(), "") }>{ v.Number }</a></td>
+							<td>{ v.ClientName }</td>
+							<td>
+								@invoiceBadge(v.DisplayStatus(d.Page.Today))
+							</td>
+							<td>{ v.IssuedOn.String() }</td>
+							<td>{ v.DueOn.String() }</td>
+							<td class="num">{ money.Format(v.TotalCents) }</td>
+							<td class="num">{ money.Format(v.BalanceCents()) }</td>
+						</tr>
+					}
+				</tbody>
+			}
+		}
+		<div class="invoice-pager">
+			if d.Page.Number > 1 {
+				<a href={ invoiceListURL(d, d.Page.Number-1) }>Newer</a>
+			}
+			if d.Page.HasNext {
+				<a href={ invoiceListURL(d, d.Page.Number+1) }>Older</a>
+			}
+		</div>
+	}
+}
+
+templ invoiceFormLine(l InvoiceFormLine) {
+	<fieldset class="invoice-line" data-line>
+		<input type="hidden" name="line_id" value={ l.ID }/>
+		<label class="invoice-line-desc">
+			Description
+			<textarea name="line_description" rows="2">{ l.Description }</textarea>
+		</label>
+		<label>Quantity <input name="line_quantity" inputmode="decimal" value={ l.Quantity } placeholder="1"/></label>
+		<label>Unit price <input name="line_unit" inputmode="decimal" value={ l.Unit }/></label>
+		<label>Tax name <input name="line_tax_name" value={ l.TaxName }/></label>
+		<label>Tax % <input name="line_tax_rate" inputmode="decimal" value={ l.TaxRate }/></label>
+		<button type="button" class="button-quiet" data-remove-line hidden>Remove</button>
+	</fieldset>
+}
+
+templ InvoiceForm(d InvoiceFormData) {
+	@Layout("Invoices", "/invoices") {
+		if d.ID == "" {
+			@PageHeader("New invoice")
+		} else {
+			@PageHeader("Edit invoice " + d.Number)
+		}
+		@ErrorMessage(d.Error)
+		<form
+			method="post"
+			class="form"
+			if d.ID == "" {
+				action="/invoices"
+			} else {
+				action={ invoiceURL(d.ID, "") }
+			}
+		>
+			@invoiceClientSelect(d.Clients, d.ClientID, "Choose a client")
+			@FormField("Issued", "issued_on", "date", d.IssuedOn, nil)
+			@FormField("Due (blank: 30 days after issue)", "due_on", "date", d.DueOn, nil)
+			<h2>Lines</h2>
+			<p class="invoice-hint">Blank lines are ignored. Clear a line to remove it.</p>
+			<div id="invoice-lines" class="form">
+				for _, l := range d.Lines {
+					@invoiceFormLine(l)
+				}
+			</div>
+			<template id="invoice-line-template">
+				@invoiceFormLine(InvoiceFormLine{})
+			</template>
+			<div class="actions">
+				<button type="button" class="button-quiet" data-add-line hidden>Add line</button>
+			</div>
+			<div class="field">
+				<label for="notes">Notes</label>
+				<textarea id="notes" name="notes" rows="3">{ d.Notes }</textarea>
+			</div>
+			<div class="actions">
+				<button type="submit">Save draft</button>
+				if d.ID != "" {
+					<a class="button button-quiet" href={ invoiceURL(d.ID, "") }>Cancel</a>
+				}
+			</div>
+		</form>
+		<script src="/static/js/invoices.js" defer></script>
+	}
+}
+
+templ InvoiceFromTime(d InvoiceTimeData) {
+	@Layout("Invoices", "/invoices") {
+		@PageHeader("Invoice unbilled time")
+		@ErrorMessage(d.Error)
+		<form method="post" action="/invoices/from-time" class="form">
+			@invoiceClientSelect(d.Clients, d.ClientID, "Choose a client")
+			@FormField("From", "from", "date", d.From, templ.Attributes{"required": true})
+			@FormField("To", "to", "date", d.To, templ.Attributes{"required": true})
+			<button type="submit">Create draft</button>
+		</form>
+	}
+}
+
+templ invoiceAction(id, suffix, label, class, confirm string) {
+	<form
+		method="post"
+		action={ invoiceURL(id, suffix) }
+		if confirm != "" {
+			data-confirm={ confirm }
+		}
+	>
+		<button type="submit" class={ class }>{ label }</button>
+	</form>
+}
+
+templ InvoiceShow(d InvoiceShowData) {
+	@Layout("Invoice "+d.Invoice.Number, "/invoices") {
+		@PageHeader("Invoice " + d.Invoice.Number) {
+			<a class="button button-quiet" href={ invoiceURL(d.Invoice.ID.String(), "/pdf") }>PDF</a>
+			if d.Invoice.Editable() {
+				<a class="button button-quiet" href={ invoiceURL(d.Invoice.ID.String(), "/edit") }>Edit</a>
+				@invoiceAction(d.Invoice.ID.String(), "/send", "Mark as sent", "button", "")
+				@invoiceAction(d.Invoice.ID.String(), "/delete", "Delete", "button-danger", "Delete this draft?")
+			}
+			if d.Invoice.Status != invoicing.StatusVoid && len(d.Invoice.Payments) == 0 {
+				@invoiceAction(d.Invoice.ID.String(), "/void", "Void", "button-danger", "Void this invoice? This cannot be undone.")
+			}
+		}
+		@ErrorMessage(d.Error)
+		<dl class="invoice-summary">
+			<dt>Client</dt>
+			<dd>{ d.Invoice.ClientName }</dd>
+			<dt>Status</dt>
+			<dd>
+				@invoiceBadge(d.Status)
+				if d.Invoice.Imported() {
+					(imported)
+				}
+			</dd>
+			<dt>Issued</dt>
+			<dd>{ d.Invoice.IssuedOn.String() }</dd>
+			<dt>Due</dt>
+			<dd>{ d.Invoice.DueOn.String() }</dd>
+		</dl>
+		@TableWrap() {
+			<thead>
+				<tr>
+					<th>Description</th>
+					<th class="num">Qty</th>
+					<th class="num">Unit price</th>
+					<th>Tax</th>
+					<th class="num">Amount</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, l := range d.Invoice.Lines {
+					<tr>
+						<td class="invoice-desc">{ l.Description }</td>
+						<td class="num">{ invoicing.TrimDecimal(l.Quantity) }</td>
+						<td class="num">{ money.Format(l.UnitCents) }</td>
+						<td>
+							if l.TaxName != "" || invoicing.TrimDecimal(l.TaxRate) != "0" {
+								{ l.TaxName } { invoicing.TrimDecimal(l.TaxRate) }%
+							}
+						</td>
+						<td class="num">{ money.Format(l.AmountCents) }</td>
+					</tr>
+				}
+			</tbody>
+		}
+		<dl class="invoice-totals">
+			<dt>Subtotal</dt>
+			<dd>{ money.Format(d.Invoice.SubtotalCents) }</dd>
+			<dt>Tax</dt>
+			<dd>{ money.Format(d.Invoice.TaxCents) }</dd>
+			<dt>Total</dt>
+			<dd>{ money.Format(d.Invoice.TotalCents) }</dd>
+			<dt>Paid</dt>
+			<dd>{ money.Format(d.Invoice.PaidCents) }</dd>
+			<dt><strong>Balance</strong></dt>
+			<dd><strong>{ money.Format(d.Invoice.BalanceCents()) }</strong></dd>
+		</dl>
+		if d.Invoice.Notes != "" {
+			<h2>Notes</h2>
+			<p class="invoice-notes">{ d.Invoice.Notes }</p>
+		}
+		if d.Invoice.Editable() {
+			<h2>Add unbilled time</h2>
+			<form method="post" action={ invoiceURL(d.Invoice.ID.String(), "/time") } class="form">
+				@FormField("From", "from", "date", d.From, templ.Attributes{"required": true})
+				@FormField("To", "to", "date", d.To, templ.Attributes{"required": true})
+				<button type="submit" class="button-quiet">Add time</button>
+			</form>
+		}
+		if len(d.Invoice.Payments) > 0 {
+			<h2>Payments</h2>
+			@TableWrap() {
+				<tbody>
+					for _, p := range d.Invoice.Payments {
+						<tr>
+							<td>{ p.PaidOn.String() }</td>
+							<td class="num">{ money.Format(p.AmountCents) }</td>
+							<td>{ p.Method }</td>
+							<td class="invoice-desc">{ p.Note }</td>
+							<td>
+								@invoiceAction(d.Invoice.ID.String(), "/payments/"+p.ID.String()+"/delete", "Delete", "button-danger", "Delete this payment?")
+							</td>
+						</tr>
+					}
+				</tbody>
+			}
+		}
+		if d.Invoice.Status == invoicing.StatusSent && d.Invoice.BalanceCents() > 0 {
+			<h2>Record payment</h2>
+			<form method="post" action={ invoiceURL(d.Invoice.ID.String(), "/payments") } class="form">
+				@FormField("Amount", "amount", "text", d.Amount, templ.Attributes{"required": true, "inputmode": "decimal"})
+				@FormField("Date", "paid_on", "date", d.PaidOn, templ.Attributes{"required": true})
+				@FormField("Method", "method", "text", d.Method, nil)
+				@FormField("Note", "note", "text", d.Note, nil)
+				<button type="submit">Record payment</button>
+			</form>
+		}
+		<script src="/static/js/invoices.js" defer></script>
 	}
 }

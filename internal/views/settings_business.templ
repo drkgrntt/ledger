@@ -1,0 +1,35 @@
+package views
+
+// BusinessSettingsData holds the business settings form as typed.
+type BusinessSettingsData struct {
+	Name, Address, Email, PaymentInstructions, Timezone string
+	NextNumber, NextNumberWas, Error                    string
+	Saved                                               bool
+}
+
+templ BusinessSettings(d BusinessSettingsData) {
+	@Layout("Business settings", "/settings") {
+		@PageHeader("Business")
+		@ErrorMessage(d.Error)
+		if d.Saved {
+			<p role="status">Saved.</p>
+		}
+		<form method="post" action="/settings/business" class="form">
+			@FormField("Business name", "name", "text", d.Name, nil)
+			<div class="field">
+				<label for="address">Address</label>
+				<textarea id="address" name="address" rows="3">{ d.Address }</textarea>
+			</div>
+			@FormField("Email", "email", "email", d.Email, nil)
+			<div class="field">
+				<label for="payment_instructions">Payment instructions</label>
+				<textarea id="payment_instructions" name="payment_instructions" rows="4">{ d.PaymentInstructions }</textarea>
+			</div>
+			@FormField("Timezone", "timezone", "text", d.Timezone, templ.Attributes{"required": true})
+			<input type="hidden" name="next_invoice_number_was" value={ d.NextNumberWas }/>
+			@FormField("Next invoice number", "next_invoice_number", "text", d.NextNumber,
+				templ.Attributes{"required": true, "inputmode": "numeric"})
+			<button type="submit">Save</button>
+		</form>
+	}
+}
