@@ -8,3 +8,9 @@ main
 # Exports hold real financial data.
 *.csv
 !**/testdata/*.csv
+
+# Downloaded backups, exports and receipts.
+*.dump
+*.zip
+*.pdf
+receipts/

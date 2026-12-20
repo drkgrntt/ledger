@@ -22,3 +22,5 @@ Add new ones at the bottom. Don't rewrite old ones, supersede them.
 | Email the invoice PDF as an attachment, no view link | No unauthenticated client page to secure | No way to see whether a client opened it |
 | Invoice PDFs with `codeberg.org/go-pdf/fpdf`, DejaVu font embedded | Pure Go, and non-Latin client names render | About 1.3 MB in the binary; no CJK or emoji |
 | Only drafts are editable | A sent invoice stays what the client received | Fixing a typo means void and reissue |
+| Runtime image is `postgres:13-alpine` | `pg_dump` and `pg_restore` match the server's version | Postgres 13 is end of life; see STATUS |
+| MCP over stateless JSON, SDK localhost check off | Works through Fiber and nginx; bearer token and Origin check guard it | No server-pushed messages |

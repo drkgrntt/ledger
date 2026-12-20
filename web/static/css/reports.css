@@ -5,7 +5,7 @@
 .report-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; margin-bottom: var(--space-3); }
 .report-filters .field { flex: 1 1 8rem; min-width: 0; max-width: 14rem; }
 .report-note { color: var(--muted); font-size: 0.875rem; }
-.report-label { white-space: normal; overflow-wrap: anywhere; }
+.report-label { white-space: normal; overflow-wrap: anywhere; min-width: 8rem; }
 th.report-label { font-weight: 400; }
 .report-overdue { color: var(--danger); font-size: 0.875rem; }
 

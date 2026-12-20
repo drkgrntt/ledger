@@ -33,7 +33,7 @@ templ MileageTrips(v MileageList) {
 		</form>
 		if v.Error == "" {
 			<p class="mileage-totals">
-				{ strconv.Itoa(v.Page.Count) } trips · <strong>{ v.Page.Miles } miles</strong> · deduction <strong>{ money.Format(v.Deduction.TotalCents) }</strong>
+				{ strconv.Itoa(v.Page.Count) } { plural(v.Page.Count, "trip") } · <strong>{ v.Page.Miles } miles</strong> · deduction <strong>{ money.Format(v.Deduction.TotalCents) }</strong>
 			</p>
 			if v.Deduction.HasUnrated {
 				<p class="error">
@@ -97,4 +97,11 @@ templ MileageEdit(id string, f MileageForm, clients []ExpenseOption, message str
 			<button type="submit">Save</button>
 		</form>
 	}
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return word
+	}
+	return word + "s"
 }
