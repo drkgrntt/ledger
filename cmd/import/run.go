@@ -1,0 +1,88 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+
+	"ledger/internal/database"
+	"ledger/internal/importer/freshbooks"
+)
+
+// guard refuses an --apply against production unless it was confirmed.
+func guard(apply bool, appEnv string, confirmed bool) error {
+	if apply && appEnv == "production" && !confirmed {
+		return errors.New("APP_ENV=production: --apply needs --i-know-this-is-production as well")
+	}
+	return nil
+}
+
+// openDB connects with the usual DB_* variables and says where, never with the
+// password.
+func openDB(ctx context.Context, out io.Writer, mode string) (*sql.DB, error) {
+	cfg := database.ConfigFromEnv()
+	fmt.Fprintf(out, "%s against database %q on host %q\n", mode, cfg.Database, cfg.Host)
+	return database.Open(ctx, cfg.DSN())
+}
+
+func runImport(ctx context.Context, args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("run", flag.ContinueOnError)
+	dir := flags.String("dir", rawDir, "where fetch saved the raw records")
+	apply := flags.Bool("apply", false, "write to the database (default is a dry run)")
+	prod := flags.Bool("i-know-this-is-production", false, "needed with --apply when APP_ENV=production")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	mode := "DRY RUN"
+	if *apply {
+		mode = "APPLY"
+	}
+	if err := guard(*apply, os.Getenv("APP_ENV"), *prod); err != nil {
+		return err
+	}
+	raw, err := freshbooks.Load(*dir)
+	if err != nil {
+		return err
+	}
+	db, err := openDB(ctx, out, mode)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	rep, err := freshbooks.Run(ctx, db, raw, *apply)
+	if err != nil {
+		return fmt.Errorf("%s failed, nothing was written: %w", mode, err)
+	}
+	rep.Write(out)
+	return nil
+}
+
+func runReconcile(ctx context.Context, args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("reconcile", flag.ContinueOnError)
+	dir := flags.String("dir", rawDir, "where fetch saved the raw records")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	raw, err := freshbooks.Load(*dir)
+	if err != nil {
+		return err
+	}
+	db, err := openDB(ctx, out, "RECONCILE")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	rec, err := freshbooks.Reconcile(ctx, db, raw)
+	if err != nil {
+		return err
+	}
+	rec.Write(out)
+	if n := len(rec.Differences()); n > 0 {
+		return fmt.Errorf("%d differences", n)
+	}
+	return nil
+}

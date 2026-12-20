@@ -1,0 +1,149 @@
+[
+ {
+  "id": 1001,
+  "invoice_number": "0000010",
+  "create_date": "2024-01-15",
+  "due_date": "2024-02-14",
+  "customerid": 101,
+  "v3_status": "paid",
+  "vis_state": 0,
+  "amount": {
+   "amount": "200.00",
+   "code": "USD"
+  },
+  "discount_value": "0",
+  "notes": "",
+  "lines": [
+   {
+    "name": "Consulting",
+    "description": "",
+    "qty": "2",
+    "unit_cost": {
+     "amount": "100.00",
+     "code": "USD"
+    },
+    "amount": {
+     "amount": "200.00",
+     "code": "USD"
+    },
+    "taxName1": "",
+    "taxAmount1": "0",
+    "taxName2": "",
+    "taxAmount2": "0",
+    "modern_time_entries": [
+     501,
+     502
+    ]
+   }
+  ]
+ },
+ {
+  "id": 1002,
+  "invoice_number": "0000011",
+  "create_date": "2025-03-01",
+  "due_date": "2025-03-31",
+  "customerid": 103,
+  "v3_status": "paid",
+  "vis_state": 0,
+  "amount": {
+   "amount": "150.00",
+   "code": "USD"
+  },
+  "discount_value": "0",
+  "notes": "Thanks",
+  "lines": [
+   {
+    "name": "Hours",
+    "description": "",
+    "qty": "1.5",
+    "unit_cost": {
+     "amount": "100.00",
+     "code": "USD"
+    },
+    "amount": {
+     "amount": "150.00",
+     "code": "USD"
+    },
+    "taxName1": "",
+    "taxAmount1": "0",
+    "taxName2": "",
+    "taxAmount2": "0",
+    "modern_time_entries": [
+     504
+    ]
+   }
+  ]
+ },
+ {
+  "id": 1003,
+  "invoice_number": "0000012",
+  "create_date": "2025-04-01",
+  "due_date": "2025-05-01",
+  "customerid": 102,
+  "v3_status": "draft",
+  "vis_state": 0,
+  "amount": {
+   "amount": "50.00",
+   "code": "USD"
+  },
+  "discount_value": "0",
+  "notes": "",
+  "lines": [
+   {
+    "name": "Setup",
+    "description": "",
+    "qty": "1",
+    "unit_cost": {
+     "amount": "50.00",
+     "code": "USD"
+    },
+    "amount": {
+     "amount": "50.00",
+     "code": "USD"
+    },
+    "taxName1": "",
+    "taxAmount1": "0",
+    "taxName2": "",
+    "taxAmount2": "0",
+    "modern_time_entries": []
+   }
+  ]
+ },
+ {
+  "id": 1004,
+  "invoice_number": "0000013",
+  "create_date": "2025-04-10",
+  "due_date": "2025-05-10",
+  "customerid": 101,
+  "v3_status": "sent",
+  "vis_state": 1,
+  "amount": {
+   "amount": "75.00",
+   "code": "USD"
+  },
+  "discount_value": "0",
+  "notes": "",
+  "lines": [
+   {
+    "name": "Cancelled work",
+    "description": "",
+    "qty": "1",
+    "unit_cost": {
+     "amount": "75.00",
+     "code": "USD"
+    },
+    "amount": {
+     "amount": "75.00",
+     "code": "USD"
+    },
+    "taxName1": "",
+    "taxAmount1": "0",
+    "taxName2": "",
+    "taxAmount2": "0",
+    "modern_time_entries": [
+     503
+    ]
+   }
+  ]
+ }
+]

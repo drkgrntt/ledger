@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -31,6 +32,8 @@ type Client struct {
 	TokenFile   string // holds live credentials: keep it under tmp/
 	BaseURL     string
 	HTTP        *http.Client
+	// Sleep replaces the real wait between retries in tests.
+	Sleep func(context.Context, time.Duration) error
 }
 
 // New returns a client for the real API.
@@ -141,6 +144,24 @@ func (c *Client) Get(ctx context.Context, path string) ([]byte, error) {
 	return c.do(req)
 }
 
+// HTTPError is a non-200 answer. Its text matches what do returned before.
+type HTTPError struct {
+	Path, Status, Body string
+	Code               int
+	RetryAfter         time.Duration // from the Retry-After header, 0 if absent
+}
+
+func (e *HTTPError) Error() string { return fmt.Sprintf("%s: %s: %s", e.Path, e.Status, e.Body) }
+
+// retryAfter reads the seconds form of the header. The date form is ignored.
+func retryAfter(v string) time.Duration {
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil || n < 0 {
+		return 0
+	}
+	return time.Duration(n) * time.Second
+}
+
 func (c *Client) do(req *http.Request) ([]byte, error) {
 	req.Header.Set("User-Agent", "ledger-import")
 	res, err := c.HTTP.Do(req)
@@ -157,7 +178,10 @@ func (c *Client) do(req *http.Request) ([]byte, error) {
 	}
 	if res.StatusCode != http.StatusOK {
 		// Error bodies name the problem; they are cut short to stay readable.
-		return nil, fmt.Errorf("%s: %s: %.200s", req.URL.Path, res.Status, body)
+		return nil, &HTTPError{
+			Path: req.URL.Path, Status: res.Status, Code: res.StatusCode, Body: fmt.Sprintf("%.200s", body),
+			RetryAfter: retryAfter(res.Header.Get("Retry-After")),
+		}
 	}
 	return body, nil
 }

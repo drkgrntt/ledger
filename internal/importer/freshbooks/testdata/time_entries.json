@@ -1,0 +1,74 @@
+[
+ {
+  "id": 501,
+  "started_at": "2024-01-10T09:00:00Z",
+  "local_started_at": "2024-01-10T09:00:00",
+  "duration": 3600,
+  "client_id": 101,
+  "project_id": 201,
+  "note": "dev",
+  "billable": true,
+  "internal": false,
+  "active": false
+ },
+ {
+  "id": 502,
+  "started_at": "2024-01-11T09:00:00Z",
+  "local_started_at": "2024-01-11T09:00:00",
+  "duration": 3600,
+  "client_id": 101,
+  "project_id": 201,
+  "note": "more dev",
+  "billable": true,
+  "internal": false,
+  "active": false
+ },
+ {
+  "id": 503,
+  "started_at": "2024-02-01T09:00:00Z",
+  "local_started_at": "2024-02-01T09:00:00",
+  "duration": 1800,
+  "client_id": 101,
+  "project_id": null,
+  "note": "voided",
+  "billable": false,
+  "internal": false,
+  "active": false
+ },
+ {
+  "id": 504,
+  "started_at": "2025-03-02T09:00:00Z",
+  "local_started_at": "2025-03-02T09:00:00",
+  "duration": 5400,
+  "client_id": 103,
+  "project_id": null,
+  "note": null,
+  "billable": true,
+  "internal": false,
+  "active": false
+ },
+ {
+  "id": 505,
+  "started_at": "2025-03-03T09:00:00Z",
+  "local_started_at": "2025-03-03T09:00:00",
+  "duration": 600,
+  "client_id": 101,
+  "project_id": null,
+  "note": "admin",
+  "billable": true,
+  "internal": true,
+  "active": false
+ },
+ {
+  "id": 506,
+  "started_at": "2025-03-04T09:00:00Z",
+  "local_started_at": "2025-03-04T09:00:00",
+  "duration": 0,
+  "client_id": 101,
+  "project_id": null,
+  "note": "running",
+  "billable": true,
+  "internal": false,
+  "active": true
+ }
+]

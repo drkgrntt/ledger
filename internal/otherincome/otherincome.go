@@ -12,6 +12,7 @@ import (
 
 	"ledger/internal/apperr"
 	"ledger/internal/dates"
+	"ledger/internal/importer"
 )
 
 // Income is one row.
@@ -67,7 +68,7 @@ func Create(ctx context.Context, db *sql.DB, in Input) (uuid.UUID, error) {
 // Import adds a row from another system once: running it again with the same
 // source and externalID changes nothing and reports created = false. raw is the
 // original record as JSON.
-func Import(ctx context.Context, db *sql.DB, in Input, source, externalID string, raw []byte) (created bool, err error) {
+func Import(ctx context.Context, db importer.DBTX, in Input, source, externalID string, raw []byte) (created bool, err error) {
 	in, err = in.clean()
 	if err != nil {
 		return false, err

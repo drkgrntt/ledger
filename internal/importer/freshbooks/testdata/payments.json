@@ -1,0 +1,38 @@
+[
+ {
+  "id": 601,
+  "invoiceid": 1001,
+  "date": "2024-02-01",
+  "amount": {
+   "amount": "200.00",
+   "code": "USD"
+  },
+  "type": "ACH",
+  "note": "thanks",
+  "vis_state": 0
+ },
+ {
+  "id": 602,
+  "invoiceid": 1002,
+  "date": "2025-03-20",
+  "amount": {
+   "amount": "150.00",
+   "code": "USD"
+  },
+  "type": "Check",
+  "note": "",
+  "vis_state": 0
+ },
+ {
+  "id": 603,
+  "invoiceid": 1002,
+  "date": "2025-03-21",
+  "amount": {
+   "amount": "10.00",
+   "code": "USD"
+  },
+  "type": "Cash",
+  "note": "",
+  "vis_state": 1
+ }
+]
