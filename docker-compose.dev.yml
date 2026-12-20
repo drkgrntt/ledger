@@ -1,0 +1,15 @@
+# Local development database only.
+name: ledger-dev
+services:
+  db:
+    image: postgres:13-alpine
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-ledger}
+      POSTGRES_USER: ${DB_USERNAME:-ledger}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    volumes:
+      - db:/var/lib/postgresql/data
+volumes:
+  db:

@@ -1,0 +1,74 @@
+package jobs
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/go-co-op/gocron/v2"
+
+	"ledger/internal/server/deps"
+	"ledger/internal/testutil"
+)
+
+// The registered prune job runs on startup and removes only expired sessions.
+func TestStartPrunesSessions(t *testing.T) {
+	d := deps.New(testutil.NewDB(t), false)
+	ctx := context.Background()
+	if err := d.Auth.UpsertUser(ctx, "a@b.co", "password123"); err != nil {
+		t.Fatal(err)
+	}
+	id, err := d.Auth.Authenticate(ctx, "a@b.co", "password123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []time.Time{time.Now().AddDate(0, -3, 0), time.Now()} {
+		if _, err := d.Auth.CreateSession(ctx, id, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	s, err := Start(ctx, d, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Shutdown()
+
+	var n int
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if err := d.DB.QueryRow(`SELECT count(*) FROM sessions`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n == 1 {
+			return
+		}
+	}
+	t.Fatalf("sessions left: %d", n)
+}
+
+func TestFailingJobsDoNotCrash(t *testing.T) {
+	done := make(chan struct{}, 2)
+	job := func(name string, f func() error) Job {
+		return Job{Name: name, Schedule: gocron.DurationJob(time.Hour), RunOnStartup: true,
+			Run: func(context.Context, Deps) error {
+				defer func() { done <- struct{}{} }()
+				return f()
+			}}
+	}
+	s, err := start(context.Background(), Deps{}, time.UTC, []Job{
+		job("panics", func() error { panic("boom") }),
+		job("errors", func() error { return errors.New("boom") }),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Shutdown()
+	for range 2 {
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("job did not run")
+		}
+	}
+}

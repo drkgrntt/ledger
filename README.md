@@ -1,0 +1,90 @@
+# ledger
+
+A single-user replacement for FreshBooks. Plan and status are in `docs/`.
+
+## Setup
+
+Needs Go 1.26, `templ` v0.3.977 and Docker.
+
+```sh
+cp .env.example .env    # then set DB_PASSWORD
+make docker-run         # local Postgres 13
+go run ./cmd/createuser -email you@example.com   # prompts for a password
+make run                # http://localhost:8080
+```
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `make` | build and test |
+| `make test` | generate, vet, test (needs Docker) |
+| `make run` / `make watch` | run, or run with live reload (`air`) |
+| `make docker-run` / `docker-down` | start or stop the dev database |
+
+`createuser` with a new email replaces the one account and signs out everywhere.
+In Docker: `docker compose run --rm --entrypoint ./createuser web -email you@example.com`.
+
+## Env vars
+
+| Name | Meaning |
+|---|---|
+| `APP_ENV` | `local` for http; anything else sets Secure cookies and HSTS |
+| `PORT` | listens on `127.0.0.1:PORT`, behind nginx |
+| `APP_BASE_URL` | scheme and host that writes must come from |
+| `DB_HOST` `DB_PORT` `DB_DATABASE` `DB_USERNAME` `DB_PASSWORD` | Postgres |
+
+nginx must set `X-Real-IP`; the login rate limit keys on it.
+
+## Conventions for feature work
+
+**Where code goes**
+
+- `internal/<domain>`: all SQL and business rules. A `Store` with `New(db)`.
+- `internal/server/controllers/<section>.controller.go`: parse, call the domain, render. No SQL.
+- `internal/views/<section>.templ`: one package, so prefix names with the section.
+- `web/static/css/<section>.css`: already linked. Shared styles are in `app.css`.
+- Replace your section's placeholder files; don't edit shared ones.
+
+**Controllers and jobs** register themselves in `init()`:
+
+```go
+func init() {
+	Register(func(app fiber.Router, d Deps) {
+		app.Get("/clients/:id", func(c *fiber.Ctx) error {
+			id, err := ParamID(c, "id") // bad UUID is a 404
+			...
+			return Render(c, views.ClientShow(client))
+		})
+	})
+}
+```
+
+- Every route requires login automatically. Public paths are listed in `middleware/auth.go`.
+- A job is `jobs.Register(jobs.Job{Name, Schedule, RunOnStartup, Run})` and must be safe to run twice.
+- Routing is strict and case-sensitive: `/clients` and `/clients/` differ.
+
+**Pages**
+
+- Plain form POST, then redirect with 303. htmx only where it helps.
+- No inline `<script>`, `style=` or `onclick`: the CSP blocks them. Put JS in `web/static/js`.
+- Components: `Layout`, `PageHeader`, `FormField`, `ErrorMessage`, `EmptyState`, `TableWrap`.
+
+**Money and dates**
+
+- Money is `int64` cents. Use `money.Parse`, `Format`, `Mul`, `Percent`. Never floats.
+- Read `numeric` columns (quantity, rate, miles) into strings.
+- Calendar dates are `dates.Date`; it scans and saves directly. The zero value is NULL.
+- "Today" is `dates.Today(d.Now(), loc)` with `loc` from `d.Settings.Location(ctx)`.
+
+**Errors**
+
+- Domain code returns `apperr.Invalid("message for the user")` or `apperr.ErrNotFound`. Wrap the rest with `%w`.
+- On a form, `if msg, ok := apperr.Message(err); ok`: set status 422 and re-render with `msg`.
+- Otherwise return the error: 404, 422 or a logged generic 500.
+
+**Tests**
+
+- `testutil.NewDB(t)` gives a fresh migrated database. Safe with `t.Parallel()`.
+- HTTP tests: see `internal/server/server_test.go` (sends `Origin`, sets the cookie).
+- Schema changes go through the main session.

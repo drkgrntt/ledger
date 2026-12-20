@@ -1,0 +1,9 @@
+services:
+  web:
+    build: .
+    container_name: ledger-web
+    restart: unless-stopped
+    # Postgres and nginx run natively on the host.
+    network_mode: host
+    env_file:
+      - .env

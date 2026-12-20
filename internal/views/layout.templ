@@ -1,0 +1,66 @@
+package views
+
+type navItem struct{ Path, Label string }
+
+var navItems = []navItem{
+	{"/", "Dashboard"},
+	{"/clients", "Clients"},
+	{"/time", "Time"},
+	{"/invoices", "Invoices"},
+	{"/expenses", "Expenses"},
+	{"/recurring", "Recurring"},
+	{"/mileage", "Mileage"},
+	{"/reports", "Reports"},
+	{"/settings", "Settings"},
+}
+
+// document is the shell shared by signed-in pages and the login page.
+templ document(title string) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="color-scheme" content="light dark"/>
+			// The CSP blocks inline styles and eval, so htmx must not use them.
+			<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false}'/>
+			<title>{ title } · ledger</title>
+			<link rel="stylesheet" href="/static/css/app.css"/>
+			<link rel="stylesheet" href="/static/css/clients.css"/>
+			<link rel="stylesheet" href="/static/css/time.css"/>
+			<link rel="stylesheet" href="/static/css/invoices.css"/>
+			<link rel="stylesheet" href="/static/css/expenses.css"/>
+			<link rel="stylesheet" href="/static/css/recurring.css"/>
+			<link rel="stylesheet" href="/static/css/mileage.css"/>
+			<link rel="stylesheet" href="/static/css/reports.css"/>
+			<script src="/static/js/htmx.min.js" defer></script>
+		</head>
+		<body>
+			{ children... }
+		</body>
+	</html>
+}
+
+// Layout wraps a signed-in page. active is the nav path to highlight.
+templ Layout(title, active string) {
+	@document(title) {
+		<header class="topbar">
+			<a class="brand" href="/">ledger</a>
+			<form method="post" action="/logout">
+				<button type="submit" class="button-quiet">Log out</button>
+			</form>
+		</header>
+		<nav class="nav" aria-label="Main">
+			for _, item := range navItems {
+				if item.Path == active {
+					<a href={ templ.SafeURL(item.Path) } aria-current="page">{ item.Label }</a>
+				} else {
+					<a href={ templ.SafeURL(item.Path) }>{ item.Label }</a>
+				}
+			}
+		</nav>
+		<main class="page">
+			{ children... }
+		</main>
+	}
+}

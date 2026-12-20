@@ -1,0 +1,40 @@
+package views
+
+// PageHeader is the page title. Children become the action buttons.
+templ PageHeader(title string) {
+	<div class="page-header">
+		<h1>{ title }</h1>
+		<div class="actions">
+			{ children... }
+		</div>
+	</div>
+}
+
+// FormField is a labelled input. name doubles as the id. attrs adds things like
+// required or inputmode.
+templ FormField(label, name, inputType, value string, attrs templ.Attributes) {
+	<div class="field">
+		<label for={ name }>{ label }</label>
+		<input id={ name } name={ name } type={ inputType } value={ value } { attrs... }/>
+	</div>
+}
+
+// ErrorMessage renders nothing when message is empty.
+templ ErrorMessage(message string) {
+	if message != "" {
+		<p class="error" role="alert">{ message }</p>
+	}
+}
+
+templ EmptyState(message string) {
+	<p class="empty">{ message }</p>
+}
+
+// TableWrap scrolls a wide <table> sideways on narrow screens.
+templ TableWrap() {
+	<div class="table-wrap">
+		<table>
+			{ children... }
+		</table>
+	</div>
+}

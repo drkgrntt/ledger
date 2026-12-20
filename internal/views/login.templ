@@ -1,0 +1,15 @@
+package views
+
+templ Login(email, message string) {
+	@document("Log in") {
+		<main class="page page-narrow">
+			<h1>ledger</h1>
+			@ErrorMessage(message)
+			<form method="post" action="/login" class="form">
+				@FormField("Email", "email", "email", email, templ.Attributes{"required": true, "autocomplete": "username"})
+				@FormField("Password", "password", "password", "", templ.Attributes{"required": true, "autocomplete": "current-password"})
+				<button type="submit">Log in</button>
+			</form>
+		</main>
+	}
+}
