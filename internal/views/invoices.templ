@@ -43,6 +43,7 @@ type InvoiceShowData struct {
 	// Form values, kept when a submission is rejected.
 	Amount, PaidOn, Method, Note string
 	From, To                     string
+	Emailed                      bool
 }
 
 var invoiceStatuses = []navItem{
@@ -240,11 +241,17 @@ templ InvoiceShow(d InvoiceShowData) {
 				@invoiceAction(d.Invoice.ID.String(), "/send", "Mark as sent", "button", "")
 				@invoiceAction(d.Invoice.ID.String(), "/delete", "Delete", "button-danger", "Delete this draft?")
 			}
+			if d.Invoice.CanEmail() {
+				<a class="button button-quiet" href={ invoiceURL(d.Invoice.ID.String(), "/email") }>Send by email</a>
+			}
 			if d.Invoice.Status != invoicing.StatusVoid && len(d.Invoice.Payments) == 0 {
 				@invoiceAction(d.Invoice.ID.String(), "/void", "Void", "button-danger", "Void this invoice? This cannot be undone.")
 			}
 		}
 		@ErrorMessage(d.Error)
+		if d.Emailed {
+			<p role="status">Email sent.</p>
+		}
 		<dl class="invoice-summary">
 			<dt>Client</dt>
 			<dd>{ d.Invoice.ClientName }</dd>

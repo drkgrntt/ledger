@@ -33,6 +33,12 @@ In Docker: `docker compose run --rm --entrypoint ./createuser web -email you@exa
 | `PORT` | listens on `127.0.0.1:PORT`, behind nginx |
 | `APP_BASE_URL` | scheme and host that writes must come from |
 | `DB_HOST` `DB_PORT` `DB_DATABASE` `DB_USERNAME` `DB_PASSWORD` | Postgres |
+| `MG_DOMAIN` `MG_KEY` `MG_FROM` | Mailgun; all three, or email is off |
+| `MG_API_BASE` | optional, includes `/v3` |
+| `OWNER_EMAIL` | told about failed backups |
+| `R2_ACCOUNT_ID` `R2_ACCESS_KEY_ID` `R2_SECRET_ACCESS_KEY` `R2_BUCKET` | nightly backups, `APP_ENV=production` only |
+
+Deploy steps and the restore test: [docs/deploy.md](docs/deploy.md).
 
 nginx must **overwrite** the header (`proxy_set_header X-Real-IP $remote_addr;`). The login
 rate limit keys on it, so a client-supplied value would bypass the limit.

@@ -334,6 +334,7 @@ func (h invoiceHandlers) renderShow(c *fiber.Ctx, id uuid.UUID, cause error) err
 	data := views.InvoiceShowData{
 		Invoice: v, Status: v.DisplayStatus(today), Error: msg,
 		Amount: money.Format(v.BalanceCents()), PaidOn: today.String(), From: from, To: to,
+		Emailed: cause == nil && c.Query("emailed") != "",
 	}
 	if cause != nil {
 		keep := func(name string, into *string) {

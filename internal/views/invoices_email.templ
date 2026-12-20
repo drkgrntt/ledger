@@ -1,0 +1,38 @@
+package views
+
+// InvoiceEmailData is the form that emails an invoice.
+type InvoiceEmailData struct {
+	ID, Number, To, Subject, Message, ReplyTo, Error string
+	Configured                                       bool
+}
+
+templ InvoiceEmail(d InvoiceEmailData) {
+	@Layout("Send invoice "+d.Number, "/invoices") {
+		@PageHeader("Send invoice " + d.Number) {
+			<a class="button button-quiet" href={ invoiceURL(d.ID, "") }>Cancel</a>
+		}
+		@ErrorMessage(d.Error)
+		if !d.Configured {
+			<p>Email is not configured. Download the PDF and send it yourself, then use "Mark as sent".</p>
+			<a class="button button-quiet" href={ invoiceURL(d.ID, "/pdf") }>PDF</a>
+		} else {
+			<form method="post" action={ invoiceURL(d.ID, "/email") } class="form">
+				@FormField("To", "to", "email", d.To, templ.Attributes{"required": true})
+				@FormField("Subject", "subject", "text", d.Subject, templ.Attributes{"required": true, "maxlength": "200"})
+				<div class="field">
+					<label for="message">Message</label>
+					<textarea id="message" name="message" rows="8" required>{ d.Message }</textarea>
+				</div>
+				<p class="invoice-hint">
+					The PDF is attached.
+					if d.ReplyTo != "" {
+						Replies go to { d.ReplyTo }.
+					} else {
+						Set the business email in <a href="/settings/business">Settings</a> first; replies go to it.
+					}
+				</p>
+				<button type="submit">Send email</button>
+			</form>
+		}
+	}
+}
