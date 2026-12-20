@@ -175,15 +175,34 @@ type profileRec struct {
 }
 
 type timeRec struct {
-	ID             flex   `json:"id"`
-	LocalStartedAt string `json:"local_started_at"`
-	Duration       flex   `json:"duration"`
-	ClientID       flex   `json:"client_id"`
-	ProjectID      flex   `json:"project_id"`
-	Note           string `json:"note"`
-	Billable       bool   `json:"billable"`
-	Internal       bool   `json:"internal"`
-	Active         bool   `json:"active"`
+	ID             flex      `json:"id"`
+	LocalStartedAt string    `json:"local_started_at"`
+	Duration       flex      `json:"duration"`
+	ClientID       flex      `json:"client_id"`
+	ProjectID      flex      `json:"project_id"`
+	Note           string    `json:"note"`
+	Billable       bool      `json:"billable"`
+	Internal       bool      `json:"internal"`
+	Active         bool      `json:"active"`
+	Timer          *timerRec `json:"timer"`
+}
+
+type timerRec struct {
+	IsRunning bool `json:"is_running"`
+}
+
+// skipReason says why an entry is not imported, or "" if it is. Every entry in
+// the real data has active=true; "running" is timer.is_running.
+func (t timeRec) skipReason() string {
+	switch {
+	case t.Timer != nil && t.Timer.IsRunning:
+		return "running timer"
+	case !t.Active:
+		return "inactive"
+	case t.Internal:
+		return "internal time"
+	}
+	return ""
 }
 
 type incomeRec struct {

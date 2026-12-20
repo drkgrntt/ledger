@@ -425,12 +425,8 @@ func (m *mapper) run(ctx context.Context, db importer.DBTX, rep *Report) error {
 	// 8. time entries
 	for i, t := range m.times {
 		id := t.ID.id()
-		switch {
-		case t.Active:
-			rep.skip(ResTime, id, "running timer")
-			continue
-		case t.Internal:
-			rep.skip(ResTime, id, "internal time")
+		if why := t.skipReason(); why != "" {
+			rep.skip(ResTime, id, why)
 			continue
 		}
 		if len(t.LocalStartedAt) < 10 {
@@ -546,6 +542,9 @@ func nonEmpty(vals ...string) []string {
 
 var frequencyRe = regexp.MustCompile(`^(\d+) (week|month|year)s?$`)
 
+// shortCodeRe matches the API's own codes: "m", "y", "2w", "3m".
+var shortCodeRe = regexp.MustCompile(`^(\d*)([wmy])$`)
+
 // frequency maps FreshBooks' wording onto weekly, monthly or yearly with an
 // interval. Anything else is an error, not a guess.
 func frequency(s string) (string, int, error) {
@@ -563,6 +562,15 @@ func frequency(s string) (string, int, error) {
 		return "monthly", 6, nil
 	case "yearly", "annually", "1 year":
 		return "yearly", 1, nil
+	}
+	if m := shortCodeRe.FindStringSubmatch(k); m != nil {
+		n := 1
+		if m[1] != "" {
+			n, _ = strconv.Atoi(m[1])
+		}
+		if n >= 1 && n <= 1000 {
+			return map[string]string{"w": "weekly", "m": "monthly", "y": "yearly"}[m[2]], n, nil
+		}
 	}
 	if m := frequencyRe.FindStringSubmatch(k); m != nil {
 		n, _ := strconv.Atoi(m[1])

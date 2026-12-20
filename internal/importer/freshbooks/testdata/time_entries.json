@@ -9,7 +9,8 @@
   "note": "dev",
   "billable": true,
   "internal": false,
-  "active": false
+  "active": true,
+  "timer": {"id": 1, "is_running": false}
  },
  {
   "id": 502,
@@ -21,7 +22,8 @@
   "note": "more dev",
   "billable": true,
   "internal": false,
-  "active": false
+  "active": true,
+  "timer": {"id": 1, "is_running": false}
  },
  {
   "id": 503,
@@ -33,7 +35,8 @@
   "note": "voided",
   "billable": false,
   "internal": false,
-  "active": false
+  "active": true,
+  "timer": {"id": 1, "is_running": false}
  },
  {
   "id": 504,
@@ -45,7 +48,8 @@
   "note": null,
   "billable": true,
   "internal": false,
-  "active": false
+  "active": true,
+  "timer": {"id": 1, "is_running": false}
  },
  {
   "id": 505,
@@ -57,7 +61,8 @@
   "note": "admin",
   "billable": true,
   "internal": true,
-  "active": false
+  "active": true,
+  "timer": {"id": 1, "is_running": false}
  },
  {
   "id": 506,
@@ -69,6 +74,7 @@
   "note": "running",
   "billable": true,
   "internal": false,
-  "active": true
+  "active": true,
+  "timer": {"id": 9, "is_running": true}
  }
 ]

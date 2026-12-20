@@ -155,11 +155,7 @@ func rawFigures(raw *Raw) (by map[int]*yearFigures, clients int64, skips []Skip,
 	}
 	for _, t := range times {
 		id := t.ID.id()
-		if t.Active || t.Internal {
-			why := "internal time"
-			if t.Active {
-				why = "running timer"
-			}
+		if why := t.skipReason(); why != "" {
 			skips = append(skips, Skip{ResTime, id, why})
 			continue
 		}
