@@ -1,8 +1,10 @@
 package views
 
-templ Dashboard() {
+templ Dashboard(timer TimeTimer) {
 	@Layout("Dashboard", "/") {
 		@PageHeader("Dashboard")
+		@TimeRunning(timer, "/")
 		@EmptyState("Nothing here yet.")
+		<script src="/static/js/time.js" defer></script>
 	}
 }

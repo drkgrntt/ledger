@@ -1,1 +1,17 @@
 /* Styles for the clients pages only. Shared styles go in app.css. */
+.clients-list { list-style: none; padding: 0; }
+.clients-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.clients-meta { color: var(--muted); }
+.clients-details dt { color: var(--muted); font-size: 0.875rem; }
+.clients-details dd { margin: 0 0 var(--space-2); overflow-wrap: anywhere; }
+.clients-address { white-space: pre-line; }
+.clients-archive { margin-top: var(--space-4); }

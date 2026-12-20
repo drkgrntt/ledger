@@ -1,8 +1,168 @@
 package views
 
-templ Clients() {
+import (
+	"ledger/internal/clients"
+	"ledger/internal/money"
+)
+
+// ClientForm holds the client form as typed.
+type ClientForm struct {
+	Name, Contact, Email, Address, Rate string
+}
+
+// ClientProjectForm holds the project form as typed.
+type ClientProjectForm struct {
+	Name, Rate string
+}
+
+func clientPath(c clients.Client) string { return "/clients/" + c.ID.String() }
+
+func clientProjectRate(p clients.Project) string {
+	if p.RateCents == nil {
+		return "Client rate"
+	}
+	return "$" + money.Format(*p.RateCents) + "/h"
+}
+
+templ Clients(list []clients.Client, showArchived bool) {
 	@Layout("Clients", "/clients") {
-		@PageHeader("Clients")
-		@EmptyState("Nothing here yet.")
+		@PageHeader("Clients") {
+			if showArchived {
+				<a class="button button-quiet" href="/clients">Hide archived</a>
+			} else {
+				<a class="button button-quiet" href="/clients?archived=1">Show archived</a>
+			}
+			<a class="button" href="/clients/new">New client</a>
+		}
+		if len(list) == 0 {
+			@EmptyState("No clients to show.")
+		} else {
+			<ul class="clients-list">
+				for _, c := range list {
+					<li>
+						<a href={ templ.SafeURL(clientPath(c)) }>{ c.Name }</a>
+						<span class="clients-meta">
+							${ money.Format(c.DefaultRateCents) }/h
+							if c.ArchivedAt != nil {
+								· Archived
+							}
+						</span>
+					</li>
+				}
+			</ul>
+		}
+	}
+}
+
+// ClientEdit is the create and edit form. action is where it posts.
+templ ClientEdit(title, action, cancel string, f ClientForm, message string) {
+	@Layout(title, "/clients") {
+		@PageHeader(title)
+		@ErrorMessage(message)
+		<form class="form" method="post" action={ templ.SafeURL(action) }>
+			@FormField("Name", "name", "text", f.Name, templ.Attributes{"required": true, "maxlength": "200"})
+			@FormField("Contact", "contact", "text", f.Contact, templ.Attributes{"maxlength": "200"})
+			@FormField("Email", "email", "email", f.Email, templ.Attributes{"maxlength": "200"})
+			<div class="field">
+				<label for="address">Address</label>
+				<textarea id="address" name="address" rows="3" maxlength="1000">{ f.Address }</textarea>
+			</div>
+			@FormField("Hourly rate (dollars)", "rate", "text", f.Rate, templ.Attributes{"inputmode": "decimal"})
+			<div class="actions">
+				<button type="submit">Save</button>
+				<a class="button button-quiet" href={ templ.SafeURL(cancel) }>Cancel</a>
+			</div>
+		</form>
+	}
+}
+
+templ ClientShow(c clients.Client, projects []clients.Project, f ClientProjectForm, message string) {
+	@Layout(c.Name, "/clients") {
+		@PageHeader(c.Name) {
+			<a class="button button-quiet" href={ templ.SafeURL("/time?client=" + c.ID.String()) }>Time</a>
+			<a class="button button-quiet" href={ templ.SafeURL(clientPath(c) + "/edit") }>Edit</a>
+			if c.ArchivedAt == nil {
+				<form method="post" action={ templ.SafeURL(clientPath(c) + "/archive") }>
+					<button type="submit" class="button-quiet">Archive</button>
+				</form>
+			} else {
+				<form method="post" action={ templ.SafeURL(clientPath(c) + "/unarchive") }>
+					<button type="submit">Unarchive</button>
+				</form>
+			}
+		}
+		if c.ArchivedAt != nil {
+			<p class="clients-meta">Archived</p>
+		}
+		<dl class="clients-details">
+			<dt>Hourly rate</dt>
+			<dd>${ money.Format(c.DefaultRateCents) }</dd>
+			if c.Contact != "" {
+				<dt>Contact</dt>
+				<dd>{ c.Contact }</dd>
+			}
+			if c.Email != "" {
+				<dt>Email</dt>
+				<dd>{ c.Email }</dd>
+			}
+			if c.Address != "" {
+				<dt>Address</dt>
+				<dd class="clients-address">{ c.Address }</dd>
+			}
+		</dl>
+		<h2>Projects</h2>
+		if len(projects) == 0 {
+			@EmptyState("No projects yet.")
+		} else {
+			<ul class="clients-list">
+				for _, p := range projects {
+					<li>
+						<span>{ p.Name }</span>
+						<span class="clients-meta">
+							{ clientProjectRate(p) }
+							if p.ArchivedAt != nil {
+								· Archived
+							}
+						</span>
+						<a href={ templ.SafeURL("/projects/" + p.ID.String() + "/edit") }>Edit</a>
+					</li>
+				}
+			</ul>
+		}
+		if c.ArchivedAt == nil {
+			<h2>New project</h2>
+			@ErrorMessage(message)
+			<form class="form" method="post" action={ templ.SafeURL(clientPath(c) + "/projects") }>
+				@clientProjectFields(f)
+				<div class="actions">
+					<button type="submit">Add project</button>
+				</div>
+			</form>
+		}
+	}
+}
+
+templ clientProjectFields(f ClientProjectForm) {
+	@FormField("Project name", "name", "text", f.Name, templ.Attributes{"required": true, "maxlength": "200"})
+	@FormField("Hourly rate (empty uses the client's)", "rate", "text", f.Rate, templ.Attributes{"inputmode": "decimal"})
+}
+
+templ ClientProjectEdit(p clients.Project, f ClientProjectForm, message string) {
+	@Layout("Edit project", "/clients") {
+		@PageHeader("Edit project")
+		<p class="clients-meta">{ p.ClientName }</p>
+		@ErrorMessage(message)
+		<form class="form" method="post" action={ templ.SafeURL("/projects/" + p.ID.String()) }>
+			@clientProjectFields(f)
+			<div class="actions">
+				<button type="submit">Save</button>
+				<a class="button button-quiet" href={ templ.SafeURL("/clients/" + p.ClientID.String()) }>Cancel</a>
+			</div>
+		</form>
+		if p.ArchivedAt == nil {
+			<form class="clients-archive" method="post" action={ templ.SafeURL("/projects/" + p.ID.String() + "/archive") }>
+				<button type="submit" class="button-danger">Archive project</button>
+			</form>
+		}
 	}
 }
