@@ -25,10 +25,14 @@ func Of(t time.Time) Date { return New(t.Date()) }
 // Today is the calendar day of now as seen in loc.
 func Today(now time.Time, loc *time.Location) Date { return Of(now.In(loc)) }
 
+// Years outside this range are typos, such as 0226, which would silently fall
+// outside every report.
+const minYear, maxYear = 1900, 2100
+
 // Parse reads "2006-01-02".
 func Parse(s string) (Date, error) {
 	t, err := time.Parse(layout, s)
-	if err != nil || t.Year() < 1 {
+	if err != nil || t.Year() < minYear || t.Year() > maxYear {
 		return Date{}, fmt.Errorf("dates: %q is not a YYYY-MM-DD date", s)
 	}
 	return Of(t), nil

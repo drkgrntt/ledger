@@ -178,7 +178,9 @@ func CreateRule(ctx context.Context, db *sql.DB, in RuleInput) (uuid.UUID, error
 }
 
 // UpdateRule changes future charges only. A new schedule continues from the old
-// next date, skipping dates already generated.
+// next date, skipping dates already generated. It starts on the new start date
+// instead when that is later than every charge made, or nothing was ever made,
+// so a mistyped start date can be corrected.
 func UpdateRule(ctx context.Context, db *sql.DB, id uuid.UUID, in RuleInput) error {
 	if err := checkRule(ctx, db, &in); err != nil {
 		return err
@@ -186,10 +188,11 @@ func UpdateRule(ctx context.Context, db *sql.DB, id uuid.UUID, in RuleInput) err
 	return inTx(ctx, db, func(tx *sql.Tx) error {
 		var old Rule
 		// The lock makes a running generation finish its charge first.
+		var imported bool
 		err := tx.QueryRowContext(ctx, `
-			SELECT frequency, interval_count, anchor_date, next_on
+			SELECT frequency, interval_count, anchor_date, next_on, source IS NOT NULL
 			FROM recurring_rules WHERE id = $1 FOR UPDATE`, id).
-			Scan(&old.Frequency, &old.Interval, &old.Anchor, &old.NextOn)
+			Scan(&old.Frequency, &old.Interval, &old.Anchor, &old.NextOn, &imported)
 		if errors.Is(err, sql.ErrNoRows) {
 			return apperr.ErrNotFound
 		}
@@ -199,7 +202,18 @@ func UpdateRule(ctx context.Context, db *sql.DB, id uuid.UUID, in RuleInput) err
 
 		next := old.NextOn
 		if in.Frequency != old.Frequency || in.Interval != old.Interval || in.Anchor != old.Anchor {
-			next = firstOnOrAfter(in.Anchor, in.Frequency, in.Interval, old.NextOn)
+			var last dates.Date
+			if err := tx.QueryRowContext(ctx,
+				`SELECT max(occurs_on) FROM recurring_runs WHERE rule_id = $1`, id).Scan(&last); err != nil {
+				return fmt.Errorf("last recurring run: %w", err)
+			}
+			from := old.NextOn
+			// An imported rule with no runs has history elsewhere: don't backfill it.
+			neverRan := last.IsZero() && !imported
+			if neverRan || (in.Anchor != old.Anchor && !last.IsZero() && in.Anchor.After(last)) {
+				from = in.Anchor
+			}
+			next = firstOnOrAfter(in.Anchor, in.Frequency, in.Interval, from)
 			for {
 				var ran bool
 				err := tx.QueryRowContext(ctx,

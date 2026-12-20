@@ -16,7 +16,7 @@ func TestParse(t *testing.T) {
 	if d.AddDays(1).String() != "2024-03-01" || !d.Before(d.AddDays(1)) {
 		t.Fatal("arithmetic")
 	}
-	for _, bad := range []string{"", "2025-02-29", "2025-13-01", "25-01-01", "2025-01-01T00:00:00Z", "0000-01-01"} {
+	for _, bad := range []string{"", "2025-02-29", "2025-13-01", "25-01-01", "2025-01-01T00:00:00Z", "0000-01-01", "0226-12-19", "1899-12-31", "2101-01-01"} {
 		if _, err := dates.Parse(bad); err == nil {
 			t.Errorf("Parse(%q) should fail", bad)
 		}

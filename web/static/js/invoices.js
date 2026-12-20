@@ -26,5 +26,16 @@
   document.addEventListener("submit", function (e) {
     var message = e.target.getAttribute("data-confirm");
     if (message && !window.confirm(message)) e.preventDefault();
+
+    // A double click would record the same payment twice.
+    var action = e.target.getAttribute("action") || "";
+    if (!e.defaultPrevented && /\/payments$/.test(action)) {
+      if (e.target.dataset.sent) e.preventDefault();
+      e.target.dataset.sent = "1";
+    }
+  });
+  // Coming back with the Back button restores the page as it was left.
+  window.addEventListener("pageshow", function () {
+    document.querySelectorAll("form[data-sent]").forEach(function (f) { delete f.dataset.sent; });
   });
 })();

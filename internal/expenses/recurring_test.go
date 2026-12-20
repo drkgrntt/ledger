@@ -330,3 +330,32 @@ func TestUpdateRuleSchedule(t *testing.T) {
 		t.Errorf("skip run date: %s", got)
 	}
 }
+
+// A start date typed with the wrong year must be correctable.
+func TestUpdateRuleCorrectsStartDate(t *testing.T) {
+	t.Parallel()
+	db, cat := setup(t)
+	in := rule(cat)
+	in.Anchor = day("2027-12-01")
+	id, err := CreateRule(ctx, db, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Anchor = day("2026-12-01")
+	if err := UpdateRule(ctx, db, id, in); err != nil {
+		t.Fatal(err)
+	}
+	if got := nextOn(t, db, id); got != "2026-12-01" {
+		t.Errorf("never-run rule: next %s", got)
+	}
+
+	// After it has run, a later start date is charged on that date.
+	generate(t, db, "2026-12-19") // next_on 2027-01-01
+	in.Anchor = day("2026-12-20")
+	if err := UpdateRule(ctx, db, id, in); err != nil {
+		t.Fatal(err)
+	}
+	if got := nextOn(t, db, id); got != "2026-12-20" {
+		t.Errorf("new start after last charge: next %s", got)
+	}
+}

@@ -71,7 +71,7 @@ func TestExpenseValidation(t *testing.T) {
 	db, cat := setup(t)
 	cases := map[string]func(*Input){
 		"no date":          func(in *Input) { in.SpentOn = dates.Date{} },
-		"year typo":        func(in *Input) { in.SpentOn = day("0206-01-01") },
+		"year typo":        func(in *Input) { in.SpentOn = dates.New(206, 1, 1) },
 		"no vendor":        func(in *Input) { in.Vendor = "  " },
 		"nul in vendor":    func(in *Input) { in.Vendor = "a\x00b" },
 		"long note":        func(in *Input) { in.Note = strings.Repeat("x", 2001) },
