@@ -37,6 +37,22 @@ In Docker: `docker compose run --rm --entrypoint ./createuser web -email you@exa
 nginx must **overwrite** the header (`proxy_set_header X-Real-IP $remote_addr;`). The login
 rate limit keys on it, so a client-supplied value would bypass the limit.
 
+## MCP
+
+Claude Code (and other MCP clients) can read and add records at `/mcp`.
+
+1. Make a token under Settings, API tokens. It is shown once. Tick "Allow changes" only if
+   the client should write.
+2. Add the server:
+
+```sh
+claude mcp add --transport http ledger https://books.example.com/mcp \
+  --header "Authorization: Bearer ledger_YOUR_TOKEN"
+```
+
+Locally use `http://localhost:8080/mcp`. No tool can delete or send anything, and a
+read-only token is not offered the write tools.
+
 ## Conventions for feature work
 
 **Where code goes**
@@ -61,7 +77,8 @@ func init() {
 }
 ```
 
-- Every route requires login automatically. Public paths are listed in `middleware/auth.go`.
+- Every route requires login automatically. Public paths are listed in `middleware/auth.go`;
+  `/mcp` is one and checks a bearer token itself (`server/mcp.go`).
 - A job is `jobs.Register(jobs.Job{Name, Schedule, RunOnStartup, Run})` and must be safe to run twice.
 - Routing is strict and case-sensitive: `/clients` and `/clients/` differ.
 

@@ -110,6 +110,12 @@ func unprotected(t *testing.T, app *fiber.App) (bad []string, checked int) {
 
 func TestEveryRouteRequiresAuth(t *testing.T) {
 	app, _ := newApp(t)
+	// /mcp skips the session middleware, so pin that it still wants a token.
+	for _, method := range []string{"GET", "POST", "DELETE"} {
+		if res, _ := do(t, app, method, "/mcp", opts{}); res.StatusCode != http.StatusUnauthorized {
+			t.Errorf("%s /mcp without a token: %d", method, res.StatusCode)
+		}
+	}
 	bad, checked := unprotected(t, app)
 	if len(bad) > 0 {
 		t.Errorf("routes open to signed-out requests: %v", bad)
