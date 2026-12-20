@@ -53,6 +53,7 @@ func (p ProfitAndLoss) WriteCSV(out io.Writer) error {
 	rows := [][]string{
 		{"section", "item", "schedule_c_line", "amount"},
 		{"income", "Payments received", "", amount(p.IncomeCents)},
+		{"income", "Other income", "", amount(p.OtherIncomeCents)},
 	}
 	for _, c := range p.Categories {
 		rows = append(rows, []string{"expense", c.Name, c.ScheduleCLine, amount(c.AmountCents)})

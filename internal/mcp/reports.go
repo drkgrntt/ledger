@@ -21,7 +21,7 @@ type namedAmount struct {
 }
 
 func (t tools) addReportTools(s *sdk.Server) {
-	add(s, "profit_and_loss", "Cash-basis profit and loss: payments received less expenses, "+
+	add(s, "profit_and_loss", "Cash-basis profit and loss: payments received plus other income, less expenses, "+
 		"with the mileage deduction shown separately. A summary for tax prep, not tax advice.",
 		true, t.profitAndLoss)
 }
@@ -50,6 +50,7 @@ func (t tools) profitAndLoss(ctx context.Context, in pnlInput) (any, error) {
 		"from":              r.From.String(),
 		"to":                r.To.String(),
 		"income":            cash(p.IncomeCents),
+		"other_income":      cash(p.OtherIncomeCents),
 		"expenses":          cash(p.ExpenseCents),
 		"by_category":       categories,
 		"net":               cash(p.NetCents()),

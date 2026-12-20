@@ -24,3 +24,4 @@ Add new ones at the bottom. Don't rewrite old ones, supersede them.
 | Only drafts are editable | A sent invoice stays what the client received | Fixing a typo means void and reissue |
 | Runtime image is `postgres:13-alpine` | `pg_dump` and `pg_restore` match the server's version | Postgres 13 is end of life; see STATUS |
 | MCP over stateless JSON, SDK localhost check off | Works through Fiber and nginx; bearer token and Origin check guard it | No server-pushed messages |
+| Separate `other_income` table | Money received without an invoice (FreshBooks has it) is still income for tax prep, and forcing it onto a fake invoice would distort invoice lists | Another table to report on; no entry screen yet |

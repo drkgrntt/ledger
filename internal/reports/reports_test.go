@@ -62,6 +62,8 @@ INSERT INTO time_entries (client_id, work_date, duration_seconds, billable, star
 INSERT INTO trips (driven_on, miles) VALUES
 	('2025-12-31', 9), ('2026-01-01', 5), ('2026-02-01', 100.50), ('2026-12-31', 10), ('2027-01-01', 8);
 INSERT INTO mileage_rates (effective_from, cents_per_mile) VALUES ('2026-02-01', 70);
+INSERT INTO other_income (received_on, amount_cents) VALUES
+	('2025-12-31', 111), ('2026-03-15', 2000), ('2026-12-31', 300), ('2027-01-01', 4444);
 `
 
 func setup(t *testing.T) *sql.DB {
@@ -90,10 +92,13 @@ func TestYearReconcilesWithLists(t *testing.T) {
 	if p.IncomeCents != 50000 || p.ExpenseCents != 6125 || p.ExpenseCents != list.TotalCents {
 		t.Errorf("income %d, expenses %d, list %d", p.IncomeCents, p.ExpenseCents, list.TotalCents)
 	}
+	if p.OtherIncomeCents != 2300 || p.TotalIncomeCents() != 52300 {
+		t.Errorf("other income %d, total income %d", p.OtherIncomeCents, p.TotalIncomeCents())
+	}
 	if p.Mileage.TotalCents != 7735 || p.Mileage.UnratedMiles != "5.00" || !p.Mileage.HasUnrated {
 		t.Errorf("mileage %+v", p.Mileage)
 	}
-	if p.NetCents() != 43875 || p.NetAfterMileageCents() != 36140 {
+	if p.NetCents() != 46175 || p.NetAfterMileageCents() != 38440 {
 		t.Errorf("net %d, after mileage %d", p.NetCents(), p.NetAfterMileageCents())
 	}
 	var cats, lines []string
@@ -112,8 +117,8 @@ func TestYearReconcilesWithLists(t *testing.T) {
 
 	months := must(reports.Monthly(ctx, db, r))
 	income, spent := reports.SumMonths(months)
-	if len(months) != 12 || income != p.IncomeCents || spent != p.ExpenseCents ||
-		months[0].IncomeCents != 40000 || months[11].ExpenseCents != 2000 || months[2].ExpenseCents != -1250 {
+	if len(months) != 12 || income != p.TotalIncomeCents() || spent != p.ExpenseCents ||
+		months[0].IncomeCents != 40000 || months[2].IncomeCents < 2000 || months[11].ExpenseCents != 2000 || months[2].ExpenseCents != -1250 {
 		t.Errorf("months %+v", months)
 	}
 
@@ -125,7 +130,7 @@ func TestYearReconcilesWithLists(t *testing.T) {
 
 	f := must(reports.Figures(ctx, db, 2026))
 	trips := must(mileage.List(ctx, db, 2026, 1))
-	if f.InvoicedCents != 120000 || f.CollectedCents != p.IncomeCents || f.ExpenseCents != p.ExpenseCents ||
+	if f.InvoicedCents != 120000 || f.CollectedCents != p.IncomeCents || f.OtherIncomeCents != 2300 || f.ExpenseCents != p.ExpenseCents ||
 		f.Seconds != h.Seconds || f.Miles != "115.50" || f.Miles != trips.Miles {
 		t.Errorf("figures %+v", f)
 	}

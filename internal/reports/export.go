@@ -37,6 +37,7 @@ var ExportTables = []ExportTable{
 	table("invoices", "client_id number status issued_on due_on subtotal_cents tax_cents total_cents notes sent_at"+imported),
 	table("invoice_lines", "invoice_id description quantity unit_cents amount_cents tax_name tax_rate position"),
 	table("payments", "invoice_id amount_cents paid_on method note"+imported),
+	table("other_income", "received_on amount_cents payer category method note"+imported),
 	table("categories", "name schedule_c_line"+imported),
 	table("vendors", "name"+imported),
 	table("expenses", "spent_on vendor_id category_id client_id amount_cents tax_cents note recurring_rule_id"+imported),

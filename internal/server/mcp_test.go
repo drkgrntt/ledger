@@ -396,6 +396,7 @@ func TestMCPProfitAndLoss(t *testing.T) {
 	app, d := newApp(t)
 	for _, q := range []string{
 		`INSERT INTO expenses (spent_on, amount_cents) VALUES ('2025-12-31', 700), ('2025-06-01', 300), ('2026-01-01', 9999)`,
+		`INSERT INTO other_income (received_on, amount_cents) VALUES ('2025-07-01', 250), ('2026-02-01', 9999)`,
 	} {
 		if _, err := d.DB.Exec(q); err != nil {
 			t.Fatal(err)
@@ -406,7 +407,7 @@ func TestMCPProfitAndLoss(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := must(t, s, "profit_and_loss", map[string]any{"from": "2025-01-01", "to": "2025-12-31"})
-	for key, want := range map[string]float64{"income": 0, "expenses": 1000, "net": -1000} {
+	for key, want := range map[string]float64{"income": 0, "other_income": 250, "expenses": 1000, "net": -750} {
 		if got := out[key].(map[string]any)["cents"]; got != want {
 			t.Errorf("%s = %v, want %v", key, got, want)
 		}

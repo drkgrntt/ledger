@@ -69,16 +69,20 @@ type LineTotal struct {
 
 // ProfitAndLoss is a summary for tax prep, not tax advice.
 type ProfitAndLoss struct {
-	Range        Range
-	IncomeCents  int64
-	Categories   []CategoryTotal
-	Lines        []LineTotal
-	ExpenseCents int64
-	Mileage      mileage.Deduction
+	Range            Range
+	IncomeCents      int64 // payments received
+	OtherIncomeCents int64 // money received that is not an invoice payment
+	Categories       []CategoryTotal
+	Lines            []LineTotal
+	ExpenseCents     int64
+	Mileage          mileage.Deduction
 }
 
+// TotalIncomeCents is payments plus other income.
+func (p ProfitAndLoss) TotalIncomeCents() int64 { return p.IncomeCents + p.OtherIncomeCents }
+
 // NetCents is income less expenses.
-func (p ProfitAndLoss) NetCents() int64 { return p.IncomeCents - p.ExpenseCents }
+func (p ProfitAndLoss) NetCents() int64 { return p.TotalIncomeCents() - p.ExpenseCents }
 
 // NetAfterMileageCents also takes off the mileage deduction.
 func (p ProfitAndLoss) NetAfterMileageCents() int64 { return p.NetCents() - p.Mileage.TotalCents }
@@ -91,6 +95,9 @@ func PnL(ctx context.Context, db *sql.DB, r Range) (ProfitAndLoss, error) {
 	}
 	var err error
 	if p.IncomeCents, err = collected(ctx, db, r); err != nil {
+		return p, err
+	}
+	if p.OtherIncomeCents, err = otherIncome(ctx, db, r); err != nil {
 		return p, err
 	}
 	if p.Categories, err = byCategory(ctx, db, r); err != nil {
@@ -113,6 +120,17 @@ func collected(ctx context.Context, db *sql.DB, r Range) (int64, error) {
 		r.From, r.To).Scan(&cents)
 	if err != nil {
 		return 0, fmt.Errorf("sum payments: %w", err)
+	}
+	return cents, nil
+}
+
+func otherIncome(ctx context.Context, db *sql.DB, r Range) (int64, error) {
+	var cents int64
+	err := db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(amount_cents), 0)::bigint FROM other_income WHERE received_on BETWEEN $1 AND $2`,
+		r.From, r.To).Scan(&cents)
+	if err != nil {
+		return 0, fmt.Errorf("sum other income: %w", err)
 	}
 	return cents, nil
 }
@@ -188,7 +206,7 @@ func byLine(categories []CategoryTotal) []LineTotal {
 	return out
 }
 
-// MonthTotal is one month's cash in and out, limited to the days in the range.
+// MonthTotal is one month's cash in (payments and other income) and out, limited to the days in the range.
 type MonthTotal struct {
 	Month        dates.Date // the first of the month
 	IncomeCents  int64
@@ -205,8 +223,13 @@ func Monthly(ctx context.Context, db *sql.DB, r Range) ([]MonthTotal, error) {
 			SELECT generate_series(date_trunc('month', $1::date::timestamp), $2::date::timestamp,
 			                       interval '1 month')::date AS month
 		), income AS (
-			SELECT date_trunc('month', paid_on::timestamp)::date AS month, SUM(amount_cents) AS cents
-			FROM payments WHERE paid_on BETWEEN $1 AND $2 GROUP BY 1
+			SELECT month, SUM(cents) AS cents FROM (
+				SELECT date_trunc('month', paid_on::timestamp)::date AS month, amount_cents AS cents
+				FROM payments WHERE paid_on BETWEEN $1 AND $2
+				UNION ALL
+				SELECT date_trunc('month', received_on::timestamp)::date, amount_cents
+				FROM other_income WHERE received_on BETWEEN $1 AND $2
+			) received GROUP BY month
 		), spent AS (
 			SELECT date_trunc('month', spent_on::timestamp)::date AS month, SUM(amount_cents) AS cents
 			FROM expenses WHERE spent_on BETWEEN $1 AND $2 GROUP BY 1
@@ -365,14 +388,15 @@ func UnbilledTime(ctx context.Context, db *sql.DB) (Unbilled, error) {
 
 // YearFigures are the per-year numbers to reconcile against FreshBooks.
 type YearFigures struct {
-	Year            int
-	InvoicedCents   int64 // sent invoices by issue date, tax included; no drafts or voids
-	CollectedCents  int64 // payments by paid date
-	Categories      []CategoryTotal
-	ExpenseCents    int64
-	Seconds         int64
-	BillableSeconds int64
-	Miles           string
+	Year             int
+	InvoicedCents    int64 // sent invoices by issue date, tax included; no drafts or voids
+	CollectedCents   int64 // payments by paid date
+	OtherIncomeCents int64 // other income by received date
+	Categories       []CategoryTotal
+	ExpenseCents     int64
+	Seconds          int64
+	BillableSeconds  int64
+	Miles            string
 }
 
 // Figures gathers one calendar year's numbers.
@@ -391,6 +415,9 @@ func Figures(ctx context.Context, db *sql.DB, year int) (YearFigures, error) {
 		return f, fmt.Errorf("year figures: %w", err)
 	}
 	if f.CollectedCents, err = collected(ctx, db, r); err != nil {
+		return f, err
+	}
+	if f.OtherIncomeCents, err = otherIncome(ctx, db, r); err != nil {
 		return f, err
 	}
 	if f.Categories, err = byCategory(ctx, db, r); err != nil {

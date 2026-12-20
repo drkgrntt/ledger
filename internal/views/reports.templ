@@ -101,6 +101,7 @@ templ ReportsPnL(f ReportForm, p reports.ProfitAndLoss) {
 		@TableWrap() {
 			<tbody>
 				@reportsAmountRow("Income (payments received)", p.IncomeCents)
+				@reportsAmountRow("Other income", p.OtherIncomeCents)
 				@reportsAmountRow("Expenses", p.ExpenseCents)
 				@reportsAmountRow("Net", p.NetCents())
 				@reportsAmountRow("Mileage deduction", p.Mileage.TotalCents)
