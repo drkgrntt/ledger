@@ -55,6 +55,11 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx -d ledger.example.com
 ```
 
+Then in Cloudflare: turn the proxy on (orange cloud) for the record, set SSL/TLS mode to
+**Full (strict)**, and turn **Email Address Obfuscation** off (the app's content security
+policy blocks the script it injects). The site file reads the visitor's address from
+Cloudflare's header; update its ranges if Cloudflare's change.
+
 Keep `proxy_set_header X-Real-IP $remote_addr;` (the login rate limit depends on it) and
 `client_max_body_size 12m;` (receipts).
 
