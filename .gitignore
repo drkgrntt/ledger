@@ -1,0 +1,4 @@
+.env
+tmp/
+main
+*_templ.go

@@ -1,0 +1,22 @@
+# Decisions and why
+
+Add new ones at the bottom. Don't rewrite old ones, supersede them.
+
+| Decision | Why | Cost accepted |
+|---|---|---|
+| Build instead of switching tools | Small slice needed, saves the subscription, full control of data | We own correctness and backups |
+| Keep templ over `html/template` | Template mistakes fail the build, which matters with agent-written code. The build step is already automated | Generate step stays |
+| Follow Resonance for data access (pgx, plain SQL, goose) | Newer convention, explicit queries, reports are SQL-heavy | More boilerplate than GORM |
+| Domain packages shared by web and MCP | One place for money rules | Slightly more structure up front |
+| Money as integer cents | No floating point errors | Conversion at the edges |
+| Keep imported totals as-is | History is a record. Recalculating could disagree with what was billed and filed | Old and new rounding may differ |
+| Store raw source JSON | Fields we skip stay recoverable after FreshBooks is gone | Some storage |
+| Receipts in Postgres | One `pg_dump` backs up everything, volume is low | Larger dumps, move to R2 if it grows |
+| Recurring rules, no bank feed | Automated expenses are recurring charges. A feed adds cost and sensitive access | One-off expenses are entered by hand or MCP |
+| No signup, one account made by command | One user, smaller attack surface | No multi-user |
+| Public subdomain with login, not tailnet only | Usable from any device | Must harden auth |
+| MCP with bearer token, no OAuth | Enough for Claude Code | claude.ai connectors would need OAuth later |
+| MCP cannot delete or send | A mistake there is hard to undo | Those are manual |
+| Schema written in full during foundation | Parallel agents can't collide on migrations | Some early guesses get revised |
+| Server-rendered SVG charts | No chart library | Less interactivity |
+| Email the invoice PDF as an attachment, no view link | No unauthenticated client page to secure | No way to see whether a client opened it |
