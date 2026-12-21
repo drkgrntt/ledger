@@ -20,22 +20,24 @@ templ RecurringList(rules []expenses.Rule) {
 		if len(rules) == 0 {
 			@EmptyState("No recurring expenses.")
 		} else {
-			@TableWrap() {
-				<thead>
-					<tr><th>Vendor</th><th class="num">Amount</th><th>Repeats</th><th>Next</th><th>Category</th></tr>
-				</thead>
-				<tbody>
-					for _, r := range rules {
-						<tr>
-							<td><a href={ templ.SafeURL("/recurring/" + r.ID.String()) }>{ recurringName(r) }</a></td>
-							<td class="num">{ money.Format(r.AmountCents) }</td>
-							<td>{ recurringSchedule(r.Frequency, r.Interval) }</td>
-							<td>{ recurringNext(r) }</td>
-							<td>{ r.Category }</td>
-						</tr>
-					}
-				</tbody>
-			}
+			<div class="stack-list">
+				@TableWrap() {
+					<thead>
+						<tr><th>Vendor</th><th class="num">Amount</th><th>Repeats</th><th>Next</th><th>Category</th></tr>
+					</thead>
+					<tbody>
+						for _, r := range rules {
+							<tr>
+								<td class="cell-name" data-label="Vendor"><a href={ templ.SafeURL("/recurring/" + r.ID.String()) }>{ recurringName(r) }</a></td>
+								<td data-label="Amount" class="num">{ money.Format(r.AmountCents) }</td>
+								<td data-label="Repeats">{ recurringSchedule(r.Frequency, r.Interval) }</td>
+								<td data-label="Next">{ recurringNext(r) }</td>
+								<td data-label="Category">{ r.Category }</td>
+							</tr>
+						}
+					</tbody>
+				}
+			</div>
 		}
 	}
 }

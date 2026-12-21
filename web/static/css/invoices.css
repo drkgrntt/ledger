@@ -15,6 +15,8 @@
   border-radius: var(--radius);
 }
 .invoice-line label { display: flex; flex-direction: column; font-size: 0.875rem; color: var(--muted); min-width: 0; }
+/* Below 16px, iOS zooms the page when a field is focused. */
+.invoice-line input, .invoice-line textarea { font-size: 1rem; min-height: 2.75rem; }
 .invoice-line-desc, .invoice-line button { grid-column: 1 / -1; }
 .invoice-line button[hidden] { display: none; }
 

@@ -43,23 +43,25 @@ templ MileageTrips(v MileageList) {
 			if len(v.Page.Items) == 0 {
 				@EmptyState("No trips this year.")
 			} else {
-				@TableWrap() {
-					<thead>
-						<tr><th>Date</th><th class="num">Miles</th><th>Purpose</th><th>From</th><th>To</th><th>Client</th></tr>
-					</thead>
-					<tbody>
-						for _, t := range v.Page.Items {
-							<tr>
-								<td><a href={ templ.SafeURL("/mileage/" + t.ID.String()) }>{ t.DrivenOn.String() }</a></td>
-								<td class="num">{ t.Miles }</td>
-								<td>{ t.Purpose }</td>
-								<td>{ t.Origin }</td>
-								<td>{ t.Destination }</td>
-								<td>{ t.Client }</td>
-							</tr>
-						}
-					</tbody>
-				}
+				<div class="stack-list">
+					@TableWrap() {
+						<thead>
+							<tr><th>Date</th><th class="num">Miles</th><th>Purpose</th><th>From</th><th>To</th><th>Client</th></tr>
+						</thead>
+						<tbody>
+							for _, t := range v.Page.Items {
+								<tr>
+									<td data-label="Date"><a href={ templ.SafeURL("/mileage/" + t.ID.String()) }>{ t.DrivenOn.String() }</a></td>
+									<td data-label="Miles" class="num">{ t.Miles }</td>
+									<td data-label="Purpose" class="cell-name">{ t.Purpose }</td>
+									<td data-label="From">{ t.Origin }</td>
+									<td data-label="To">{ t.Destination }</td>
+									<td data-label="Client">{ t.Client }</td>
+								</tr>
+							}
+						</tbody>
+					}
+				</div>
 			}
 			@expensePager(v.Page.Page, v.Page.Pages, v.PrevURL, v.NextURL)
 		}

@@ -47,3 +47,6 @@ th.report-label { font-weight: 400; }
 /* Four money columns have to fit at 375px. */
 .report-months th, .report-months td { padding-inline: var(--space-2); font-size: 0.875rem; }
 tbody tr:last-child th.report-label { border-bottom: 0; }
+@media (max-width: 22rem) {
+  .report-months th, .report-months td { padding-inline: var(--space-1); font-size: 0.75rem; }
+}

@@ -269,32 +269,34 @@ templ InvoiceShow(d InvoiceShowData) {
 			<dt>Due</dt>
 			<dd>{ d.Invoice.DueOn.String() }</dd>
 		</dl>
-		@TableWrap() {
-			<thead>
-				<tr>
-					<th>Description</th>
-					<th class="num">Qty</th>
-					<th class="num">Unit price</th>
-					<th>Tax</th>
-					<th class="num">Amount</th>
-				</tr>
-			</thead>
-			<tbody>
-				for _, l := range d.Invoice.Lines {
+		<div class="stack-list">
+			@TableWrap() {
+				<thead>
 					<tr>
-						<td class="invoice-desc">{ l.Description }</td>
-						<td class="num">{ invoicing.TrimDecimal(l.Quantity) }</td>
-						<td class="num">{ money.Format(l.UnitCents) }</td>
-						<td>
-							if l.TaxName != "" || invoicing.TrimDecimal(l.TaxRate) != "0" {
-								{ l.TaxName } { invoicing.TrimDecimal(l.TaxRate) }%
-							}
-						</td>
-						<td class="num">{ money.Format(l.AmountCents) }</td>
+						<th>Description</th>
+						<th class="num">Qty</th>
+						<th class="num">Unit price</th>
+						<th>Tax</th>
+						<th class="num">Amount</th>
 					</tr>
-				}
-			</tbody>
-		}
+				</thead>
+				<tbody>
+					for _, l := range d.Invoice.Lines {
+						<tr>
+							<td data-label="Description" class="cell-name invoice-desc">{ l.Description }</td>
+							<td data-label="Qty" class="num">{ invoicing.TrimDecimal(l.Quantity) }</td>
+							<td data-label="Unit price" class="num">{ money.Format(l.UnitCents) }</td>
+							<td data-label="Tax">
+								if l.TaxName != "" || invoicing.TrimDecimal(l.TaxRate) != "0" {
+									{ l.TaxName } { invoicing.TrimDecimal(l.TaxRate) }%
+								}
+							</td>
+							<td data-label="Amount" class="num">{ money.Format(l.AmountCents) }</td>
+						</tr>
+					}
+				</tbody>
+			}
+		</div>
 		<dl class="invoice-totals">
 			<dt>Subtotal</dt>
 			<dd>{ money.Format(d.Invoice.SubtotalCents) }</dd>
@@ -321,21 +323,23 @@ templ InvoiceShow(d InvoiceShowData) {
 		}
 		if len(d.Invoice.Payments) > 0 {
 			<h2>Payments</h2>
-			@TableWrap() {
-				<tbody>
-					for _, p := range d.Invoice.Payments {
-						<tr>
-							<td>{ p.PaidOn.String() }</td>
-							<td class="num">{ money.Format(p.AmountCents) }</td>
-							<td>{ p.Method }</td>
-							<td class="invoice-desc">{ p.Note }</td>
-							<td>
-								@invoiceAction(d.Invoice.ID.String(), "/payments/"+p.ID.String()+"/delete", "Delete", "button-danger", "Delete this payment?")
-							</td>
-						</tr>
-					}
-				</tbody>
-			}
+			<div class="stack-list">
+				@TableWrap() {
+					<tbody>
+						for _, p := range d.Invoice.Payments {
+							<tr>
+								<td data-label="Date">{ p.PaidOn.String() }</td>
+								<td data-label="Amount" class="num">{ money.Format(p.AmountCents) }</td>
+								<td data-label="Method">{ p.Method }</td>
+								<td data-label="Note" class="invoice-desc">{ p.Note }</td>
+								<td data-label="">
+									@invoiceAction(d.Invoice.ID.String(), "/payments/"+p.ID.String()+"/delete", "Delete", "button-danger", "Delete this payment?")
+								</td>
+							</tr>
+						}
+					</tbody>
+				}
+			</div>
 		}
 		if d.Invoice.Status == invoicing.StatusSent && d.Invoice.BalanceCents() > 0 {
 			<h2>Record payment</h2>

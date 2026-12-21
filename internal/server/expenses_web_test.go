@@ -219,7 +219,7 @@ func TestExpensesAndMileageScreens(t *testing.T) {
 	get(ratePath, 404)
 
 	body = get("/mileage?year=2026", 200)
-	start = strings.Index(body, `<td><a href="/mileage/`) + len(`<td><a href="`)
+	start = strings.Index(body, `"Date"><a href="/mileage/`) + len(`"Date"><a href="`)
 	tripPath := body[start : start+strings.Index(body[start:], `"`)]
 	get(tripPath, 200, `value="12.50"`)
 	post(tripPath, trip, 303)

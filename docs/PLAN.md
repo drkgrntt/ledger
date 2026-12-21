@@ -12,7 +12,7 @@ Done means: history is imported and totals match FreshBooks, the app is deployed
 
 In: clients, time, invoices, payments (records only), expenses with receipts, recurring expenses, mileage, profit and loss, charts, CSV export, FreshBooks import, MCP.
 
-Out: moving money, bank feeds, multiple users or businesses, client portal, multiple currencies, payroll, double-entry accounting, receipt OCR, mobile app. Ask before adding any of these.
+Out: moving money, bank feeds, multiple users or businesses, client portal, multiple currencies, payroll, double-entry accounting, receipt OCR, mobile app (the site installs to a home screen, with no offline mode). Ask before adding any of these.
 
 ## Settled
 

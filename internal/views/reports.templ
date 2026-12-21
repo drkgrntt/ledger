@@ -113,18 +113,20 @@ templ ReportsPnL(f ReportForm, p reports.ProfitAndLoss) {
 		if len(p.Categories) == 0 {
 			@EmptyState("No expenses in this range.")
 		} else {
-			@TableWrap() {
-				<thead><tr><th>Category</th><th>Line</th><th class="num">Amount</th></tr></thead>
-				<tbody>
-					for _, c := range p.Categories {
-						<tr>
-							<td class="report-label">{ c.Name }</td>
-							<td>{ c.ScheduleCLine }</td>
-							<td class="num">{ money.Format(c.AmountCents) }</td>
-						</tr>
-					}
-				</tbody>
-			}
+			<div class="stack-list">
+				@TableWrap() {
+					<thead><tr><th>Category</th><th>Line</th><th class="num">Amount</th></tr></thead>
+					<tbody>
+						for _, c := range p.Categories {
+							<tr>
+								<td data-label="Category" class="cell-name report-label">{ c.Name }</td>
+								<td data-label="Line">{ c.ScheduleCLine }</td>
+								<td data-label="Amount" class="num">{ money.Format(c.AmountCents) }</td>
+							</tr>
+						}
+					</tbody>
+				}
+			</div>
 			<h2>Expenses by Schedule C line</h2>
 			@TableWrap() {
 				<thead><tr><th>Line</th><th class="num">Amount</th></tr></thead>
@@ -137,19 +139,21 @@ templ ReportsPnL(f ReportForm, p reports.ProfitAndLoss) {
 		}
 		if len(p.Mileage.Rates) > 0 {
 			<h2>Mileage</h2>
-			@TableWrap() {
-				<thead><tr><th>Rate from</th><th class="num">¢/mile</th><th class="num">Miles</th><th class="num">Amount</th></tr></thead>
-				<tbody>
-					for _, r := range p.Mileage.Rates {
-						<tr>
-							<td>{ r.EffectiveFrom.String() }</td>
-							<td class="num">{ r.CentsPerMile }</td>
-							<td class="num">{ r.Miles }</td>
-							<td class="num">{ money.Format(r.AmountCents) }</td>
-						</tr>
-					}
-				</tbody>
-			}
+			<div class="stack-list">
+				@TableWrap() {
+					<thead><tr><th>Rate from</th><th class="num">¢/mile</th><th class="num">Miles</th><th class="num">Amount</th></tr></thead>
+					<tbody>
+						for _, r := range p.Mileage.Rates {
+							<tr>
+								<td data-label="Rate from">{ r.EffectiveFrom.String() }</td>
+								<td data-label="¢/mile" class="num">{ r.CentsPerMile }</td>
+								<td data-label="Miles" class="num">{ r.Miles }</td>
+								<td data-label="Amount" class="num">{ money.Format(r.AmountCents) }</td>
+							</tr>
+						}
+					</tbody>
+				}
+			</div>
 		}
 	}
 }
@@ -256,24 +260,26 @@ templ ReportsOutstanding(o reports.Outstanding) {
 			if o.Count > len(o.Invoices) {
 				<p class="report-note">Showing the { strconv.Itoa(len(o.Invoices)) } oldest. The totals include all.</p>
 			}
-			@TableWrap() {
-				<thead><tr><th>Invoice</th><th>Client</th><th>Due</th><th class="num">Balance</th></tr></thead>
-				<tbody>
-					for _, v := range o.Invoices {
-						<tr>
-							<td><a href={ templ.SafeURL("/invoices/" + v.ID.String()) }>{ v.Number }</a></td>
-							<td class="report-label">{ v.Client }</td>
-							<td>
-								{ v.DueOn.String() }
-								if v.Overdue {
-									<span class="report-overdue">Overdue</span>
-								}
-							</td>
-							<td class="num">{ money.Format(v.BalanceCents) }</td>
-						</tr>
-					}
-				</tbody>
-			}
+			<div class="stack-list">
+				@TableWrap() {
+					<thead><tr><th>Invoice</th><th>Client</th><th>Due</th><th class="num">Balance</th></tr></thead>
+					<tbody>
+						for _, v := range o.Invoices {
+							<tr>
+								<td data-label="Invoice"><a href={ templ.SafeURL("/invoices/" + v.ID.String()) }>{ v.Number }</a></td>
+								<td data-label="Client" class="cell-name report-label">{ v.Client }</td>
+								<td data-label="Due">
+									{ v.DueOn.String() }
+									if v.Overdue {
+										<span class="report-overdue">Overdue</span>
+									}
+								</td>
+								<td data-label="Balance" class="num">{ money.Format(v.BalanceCents) }</td>
+							</tr>
+						}
+					</tbody>
+				}
+			</div>
 		}
 		@reportsDownload("/reports/outstanding.csv")
 	}

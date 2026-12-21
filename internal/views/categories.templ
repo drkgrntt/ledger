@@ -17,19 +17,21 @@ templ CategoryList(categories []expenses.Category, f CategoryForm, message strin
 		if len(categories) == 0 {
 			@EmptyState("No categories yet.")
 		} else {
-			@TableWrap() {
-				<thead>
-					<tr><th>Name</th><th>Schedule C line</th></tr>
-				</thead>
-				<tbody>
-					for _, c := range categories {
-						<tr>
-							<td><a href={ templ.SafeURL("/settings/categories/" + c.ID.String()) }>{ c.Name }</a></td>
-							<td>{ c.ScheduleCLine }</td>
-						</tr>
-					}
-				</tbody>
-			}
+			<div class="stack-list">
+				@TableWrap() {
+					<thead>
+						<tr><th>Name</th><th>Schedule C line</th></tr>
+					</thead>
+					<tbody>
+						for _, c := range categories {
+							<tr>
+								<td class="cell-name" data-label="Name"><a href={ templ.SafeURL("/settings/categories/" + c.ID.String()) }>{ c.Name }</a></td>
+								<td data-label="Schedule C line">{ c.ScheduleCLine }</td>
+							</tr>
+						}
+					</tbody>
+				}
+			</div>
 		}
 		<h2>Add category</h2>
 		<form method="post" action="/settings/categories" class="form">
