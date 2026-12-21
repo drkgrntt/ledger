@@ -17,3 +17,6 @@ receipts/
 
 # Server, security and real-data notes.
 docs/PRIVATE.md
+
+# Local tool cache.
+.serena/
