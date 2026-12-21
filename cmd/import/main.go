@@ -43,6 +43,8 @@ func run(ctx context.Context, args []string) error {
 		return runImport(ctx, args[1:], os.Stdout)
 	case "reconcile":
 		return runReconcile(ctx, args[1:], os.Stdout)
+	case "mileage":
+		return runMileage(ctx, args[1:], os.Stdout)
 	}
 	id, secret, redirect := os.Getenv("FRESHBOOKS_CLIENT_ID"), os.Getenv("FRESHBOOKS_CLIENT_SECRET"), os.Getenv("FRESHBOOKS_REDIRECT_URI")
 	if id == "" || secret == "" || redirect == "" {

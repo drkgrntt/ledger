@@ -157,6 +157,21 @@ var (
 )
 
 func checkTrip(ctx context.Context, db *sql.DB, in *TripInput) error {
+	if err := cleanTrip(in); err != nil {
+		return err
+	}
+	if in.ClientID != uuid.Nil {
+		if _, err := clients.Get(ctx, db, in.ClientID); errors.Is(err, apperr.ErrNotFound) {
+			return apperr.Invalid("Choose a client from the list.")
+		} else if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// cleanTrip validates and trims the fields that need no database.
+func cleanTrip(in *TripInput) error {
 	if !validDate(in.DrivenOn) {
 		return apperr.Invalid("Enter a date.")
 	}
@@ -176,13 +191,6 @@ func checkTrip(ctx context.Context, db *sql.DB, in *TripInput) error {
 			return apperr.Invalid(fmt.Sprintf("%s is longer than %d characters.", f.name, maxText))
 		}
 		*f.value = s
-	}
-	if in.ClientID != uuid.Nil {
-		if _, err := clients.Get(ctx, db, in.ClientID); errors.Is(err, apperr.ErrNotFound) {
-			return apperr.Invalid("Choose a client from the list.")
-		} else if err != nil {
-			return err
-		}
 	}
 	return nil
 }

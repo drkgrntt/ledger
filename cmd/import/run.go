@@ -8,9 +8,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"time"
 
 	"ledger/internal/database"
 	"ledger/internal/importer/freshbooks"
+	"ledger/internal/settings"
 )
 
 // guard refuses an --apply against production unless it was confirmed.
@@ -84,5 +87,58 @@ func runReconcile(ctx context.Context, args []string, out io.Writer) error {
 	if n := len(rec.Differences()); n > 0 {
 		return fmt.Errorf("%d differences", n)
 	}
+	return nil
+}
+
+func runMileage(ctx context.Context, args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("mileage", flag.ContinueOnError)
+	dir := flags.String("dir", "tmp/freshbooks-exports", "where the Mileage Tracking Report CSVs are")
+	apply := flags.Bool("apply", false, "write to the database (default is a dry run)")
+	prod := flags.Bool("i-know-this-is-production", false, "needed with --apply when APP_ENV=production")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	mode := "DRY RUN"
+	if *apply {
+		mode = "APPLY"
+	}
+	if err := guard(*apply, os.Getenv("APP_ENV"), *prod); err != nil {
+		return err
+	}
+	files, err := filepath.Glob(filepath.Join(*dir, "mileage_tracking*.csv"))
+	if err != nil || len(files) == 0 {
+		return fmt.Errorf("no mileage_tracking*.csv files in %s", *dir)
+	}
+	db, err := openDB(ctx, out, mode)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	cfg, err := settings.New(db).Get(ctx)
+	if err != nil {
+		return err
+	}
+	loc, err := time.LoadLocation(cfg.Timezone)
+	if err != nil {
+		return fmt.Errorf("business timezone: %w", err)
+	}
+	var all []freshbooks.MileageTrip
+	for _, f := range files {
+		fh, err := os.Open(f)
+		if err != nil {
+			return err
+		}
+		trips, err := freshbooks.ParseMileage(fh, loc)
+		fh.Close()
+		if err != nil {
+			return fmt.Errorf("%s: %w", filepath.Base(f), err)
+		}
+		all = append(all, trips...)
+	}
+	rep, err := freshbooks.RunMileage(ctx, db, all, *apply)
+	if err != nil {
+		return fmt.Errorf("%s failed, nothing was written: %w", mode, err)
+	}
+	rep.Write(out)
 	return nil
 }
