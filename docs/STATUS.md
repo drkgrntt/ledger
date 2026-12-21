@@ -10,9 +10,14 @@ Built and deployed. Moving off FreshBooks is in progress.
 ## Next
 
 - [ ] Spot-check old invoices, PDFs and reports
-- [ ] Final import, mark cutover, turn on recurring rules
+- [x] Cut over 2026-12-21: FreshBooks cancelled, 2026-12-20 import is final, import lock
+      (`business_settings.cutover_at`) set.
 - [ ] Confirm the assumptions table in PLAN.md and the choices below
 - [ ] Confirm a nightly backup restores
+- [ ] Later (not before cutover): MCP `update_expense`, so a wrong amount can be fixed without the
+      site. Change only the given fields, like `update_recurring_rule` (`expenses.Update` replaces
+      every field, so read the expense first). No delete. Add tests for unknown id, bad amount and
+      omitted fields keeping their values.
 
 ## Choices to confirm (current behavior)
 
