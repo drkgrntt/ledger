@@ -141,8 +141,8 @@ The P&L is a summary for tax prep, not tax advice. Check the category mapping ag
 Official Go SDK, streamable HTTP at `/mcp`, bearer token.
 
 - Read: search clients, time, invoices, expenses, trips; P&L; outstanding.
-- Write (token needs `can_write`): log time, create expense, log trip, draft invoice, record payment, manage recurring rules.
-- No delete, no send. Those stay in the UI.
+- Write (token needs `can_write`): log time, create expense, log trip, draft invoice, record payment, manage recurring rules, add clients, void invoices, edit business settings (not email or payment instructions), categories and mileage rates.
+- No delete, no send, no API tokens or account. Those stay in the UI.
 
 ## Checkpoints
 

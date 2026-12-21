@@ -45,7 +45,9 @@ rate limit keys on it, so a client-supplied value would bypass the limit.
 
 ## MCP
 
-Claude Code (and other MCP clients) can read and add records at `/mcp`.
+Claude Code (and other MCP clients) can read, add and change records at `/mcp`,
+including voiding invoices and changing business settings. API tokens, the
+account, the business email and payment instructions are web-only.
 
 1. Make a token under Settings, API tokens. It is shown once. Tick "Allow changes" only if
    the client should write.

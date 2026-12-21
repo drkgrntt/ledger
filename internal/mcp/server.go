@@ -1,6 +1,7 @@
 // Package mcp exposes the domain packages as MCP tools. Tools parse input, call
 // the domain and shape the result: no SQL and no rules of their own. There are
-// deliberately no tools that delete or send.
+// deliberately no tools that delete or send; those that overwrite or retire a
+// record are marked destructive.
 package mcp
 
 import (
@@ -74,7 +75,8 @@ func (t tools) newServer(canWrite bool) *sdk.Server {
 	s := sdk.NewServer(&sdk.Implementation{Name: "ledger", Version: "1"}, &sdk.ServerOptions{
 		Instructions: "Bookkeeping for one business: time, invoices, expenses and mileage. " +
 			"Money and quantities are decimal strings such as \"1234.50\". Dates are YYYY-MM-DD. " +
-			"Nothing here can delete records or send anything.",
+			"Nothing here can delete records or send anything, but voiding an invoice and " +
+			"changing existing records cannot be undone.",
 	})
 	// Tools run on the SDK's goroutines, out of reach of Fiber's recover.
 	s.AddReceivingMiddleware(func(next sdk.MethodHandler) sdk.MethodHandler {
@@ -90,15 +92,26 @@ func (t tools) newServer(canWrite bool) *sdk.Server {
 	})
 	t.addReadTools(s)
 	t.addReportTools(s)
+	t.addAdminReadTools(s)
 	if canWrite {
 		t.addWriteTools(s)
+		t.addAdminWriteTools(s)
 	}
 	return s
 }
 
 // add registers a tool, keeping internal error text away from the client.
 func add[In any](s *sdk.Server, name, description string, readOnly bool, fn func(context.Context, In) (any, error)) {
-	destructive := false
+	register(s, name, description, readOnly, false, fn)
+}
+
+// addDestructive registers a write that overwrites or retires a record, so
+// clients can ask before running it.
+func addDestructive[In any](s *sdk.Server, name, description string, fn func(context.Context, In) (any, error)) {
+	register(s, name, description, false, true, fn)
+}
+
+func register[In any](s *sdk.Server, name, description string, readOnly, destructive bool, fn func(context.Context, In) (any, error)) {
 	sdk.AddTool(s, &sdk.Tool{
 		Name:        name,
 		Description: description,

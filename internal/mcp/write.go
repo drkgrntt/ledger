@@ -113,7 +113,7 @@ func (t tools) addWriteTools(s *sdk.Server) {
 	add(s, "record_payment", "Record money received on a sent invoice. No money moves.", false, t.recordPayment)
 	add(s, "create_recurring_rule", "Add a repeating expense. A start date in the past also creates the missed charges at the next daily run.", false, t.createRule)
 	add(s, "update_recurring_rule", "Change a repeating expense's future charges. Only the given fields change.", false, t.updateRule)
-	add(s, "pause_recurring_rule", "Stop a repeating expense from creating charges. Resuming is done in the web app.", false, t.pauseRule)
+	add(s, "pause_recurring_rule", "Stop a repeating expense from creating charges. resume_recurring_rule restarts it.", false, t.pauseRule)
 }
 
 // category takes a name or an id.

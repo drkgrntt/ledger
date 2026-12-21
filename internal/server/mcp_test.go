@@ -107,7 +107,9 @@ func toolNames(t *testing.T, s *sdk.ClientSession) []string {
 }
 
 var writeTools = []string{"log_time", "create_expense", "log_trip", "draft_invoice", "record_payment",
-	"create_recurring_rule", "update_recurring_rule", "pause_recurring_rule"}
+	"create_recurring_rule", "update_recurring_rule", "pause_recurring_rule", "resume_recurring_rule",
+	"create_client", "void_invoice", "update_business_settings", "create_category", "update_category",
+	"create_mileage_rate", "update_mileage_rate"}
 
 func TestMCPTools(t *testing.T) {
 	app, d := newApp(t)
@@ -414,5 +416,141 @@ func TestMCPProfitAndLoss(t *testing.T) {
 	}
 	if _, msg := call(t, s, "profit_and_loss", map[string]any{"from": "2025-12-31", "to": "2025-01-01"}); msg == "" {
 		t.Error("reversed range accepted")
+	}
+}
+
+func TestMCPAdminTools(t *testing.T) {
+	app, d := newApp(t)
+	ctx := context.Background()
+	s, err := connect(t, listen(t, app), newToken(t, d, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client := must(t, s, "create_client", map[string]any{"name": "Acme", "email": "a@acme.test", "default_hourly_rate": "125.50"})
+	cid := client["id"].(string)
+	if client["default_hourly_rate"].(map[string]any)["cents"] != 12550.0 {
+		t.Errorf("create_client: %v", client)
+	}
+	if got := items(must(t, s, "search_clients", map[string]any{"query": "acme"})); len(got) != 1 {
+		t.Errorf("client not saved: %v", got)
+	}
+
+	// Resume turns a paused rule back on.
+	must(t, s, "create_category", map[string]any{"name": "Software"})
+	rid := must(t, s, "create_recurring_rule", map[string]any{"vendor": "Host Co", "category": "Software",
+		"amount": "9.00", "frequency": "monthly", "starts_on": "2030-01-01"})["id"]
+	must(t, s, "pause_recurring_rule", map[string]any{"rule_id": rid})
+	if rule := must(t, s, "resume_recurring_rule", map[string]any{"rule_id": rid}); rule["active"] != true {
+		t.Errorf("resume: %v", rule)
+	}
+
+	// Void, and refuse to void twice or with money on the invoice.
+	draft := func() string {
+		return must(t, s, "draft_invoice", map[string]any{"client_id": cid,
+			"lines": []any{map[string]any{"description": "Fee", "unit_price": "10.00"}}})["id"].(string)
+	}
+	voided := draft()
+	number := func(invoiceID string) any {
+		return must(t, s, "get_invoice", map[string]any{"invoice_id": invoiceID})["number"]
+	}
+	for _, wrong := range []string{"", "999999"} {
+		if _, msg := call(t, s, "void_invoice", map[string]any{"invoice_id": voided, "number": wrong}); !strings.Contains(msg, "does not match") {
+			t.Errorf("void with number %q: %q", wrong, msg)
+		}
+	}
+	if inv := must(t, s, "get_invoice", map[string]any{"invoice_id": voided}); inv["status"] != "draft" {
+		t.Errorf("voided without confirmation: %v", inv)
+	}
+	voidedNumber := number(voided)
+	if inv := must(t, s, "void_invoice", map[string]any{"invoice_id": voided, "number": voidedNumber}); inv["status"] != "void" {
+		t.Errorf("void: %v", inv)
+	}
+	if _, msg := call(t, s, "void_invoice", map[string]any{"invoice_id": voided, "number": voidedNumber}); !strings.Contains(msg, "already void") {
+		t.Errorf("void twice: %q", msg)
+	}
+	paid := draft()
+	if _, err := d.DB.Exec(`UPDATE invoices SET status = 'sent', sent_at = now() WHERE id = $1`, paid); err != nil {
+		t.Fatal(err)
+	}
+	must(t, s, "record_payment", map[string]any{"invoice_id": paid, "amount": "1.00"})
+	if _, msg := call(t, s, "void_invoice", map[string]any{"invoice_id": paid, "number": number(paid)}); !strings.Contains(msg, "payments") {
+		t.Errorf("void paid: %q", msg)
+	}
+
+	// Only the given settings change.
+	// Where money and replies go stays web-only, and payment details are not readable.
+	if _, err := d.DB.Exec(`UPDATE business_settings SET email = 'me@shop.test', payment_instructions = 'Acct 123'`); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"email", "payment_instructions"} {
+		if _, msg := call(t, s, "update_business_settings", map[string]any{field: "evil@attacker.test"}); msg == "" {
+			t.Errorf("%s was changed over MCP", field)
+		}
+	}
+	before := must(t, s, "get_business_settings", map[string]any{})
+	if _, ok := before["payment_instructions"]; ok {
+		t.Errorf("payment instructions readable: %v", before)
+	}
+	got := must(t, s, "update_business_settings", map[string]any{"name": "My Shop"})
+	if got["name"] != "My Shop" || got["timezone"] != before["timezone"] ||
+		got["next_invoice_number"] != before["next_invoice_number"] {
+		t.Errorf("update settings: %v, before %v", got, before)
+	}
+	got = must(t, s, "update_business_settings", map[string]any{"next_invoice_number": 500})
+	if got["name"] != "My Shop" || got["next_invoice_number"] != 500.0 {
+		t.Errorf("number: %v", got)
+	}
+
+	var email, instructions string
+	err = d.DB.QueryRowContext(ctx, `SELECT email, payment_instructions FROM business_settings`).Scan(&email, &instructions)
+	if err != nil || email != "me@shop.test" || instructions != "Acct 123" {
+		t.Errorf("web-only fields changed: %q %q %v", email, instructions, err)
+	}
+
+	res, err := s.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range res.Tools {
+		if slices.Contains([]string{"void_invoice", "resume_recurring_rule"}, tool.Name) && !*tool.Annotations.DestructiveHint {
+			t.Errorf("%s is not marked destructive", tool.Name)
+		}
+	}
+
+	cat := must(t, s, "create_category", map[string]any{"name": "Travel", "schedule_c_line": "24a"})
+	cat = must(t, s, "update_category", map[string]any{"category": "travel", "name": "Trips"})
+	if cat["name"] != "Trips" || cat["schedule_c_line"] != "24a" {
+		t.Errorf("update category: %v", cat)
+	}
+
+	rate := must(t, s, "create_mileage_rate", map[string]any{"effective_from": "2031-01-01", "cents_per_mile": "80"})
+	must(t, s, "update_mileage_rate", map[string]any{"rate_id": rate["id"], "cents_per_mile": "81.5"})
+	var stored string
+	err = d.DB.QueryRowContext(ctx, `SELECT effective_from::text || ' ' || cents_per_mile::text
+		FROM mileage_rates WHERE id = $1`, rate["id"]).Scan(&stored)
+	if err != nil || !strings.HasPrefix(stored, "2031-01-01 81.5") {
+		t.Errorf("rate: %q %v", stored, err)
+	}
+	if got := items(must(t, s, "list_mileage_rates", map[string]any{})); len(got) == 0 {
+		t.Error("no rates")
+	}
+
+	for _, b := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"create_client", map[string]any{"name": " "}},
+		{"create_client", map[string]any{"name": "x", "default_hourly_rate": "-1"}},
+		{"resume_recurring_rule", map[string]any{"rule_id": "00000000-0000-0000-0000-000000000001"}},
+		{"void_invoice", map[string]any{"invoice_id": ""}},
+		{"update_business_settings", map[string]any{"timezone": "Mars/Base"}},
+		{"update_business_settings", map[string]any{"next_invoice_number": 1}},
+		{"update_category", map[string]any{"category": "nope", "name": "x"}},
+		{"update_mileage_rate", map[string]any{"rate_id": rate["id"], "cents_per_mile": "0"}},
+	} {
+		if _, msg := call(t, s, b.tool, b.args); msg == "" {
+			t.Errorf("%s %v succeeded", b.tool, b.args)
+		}
 	}
 }

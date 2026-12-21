@@ -16,7 +16,7 @@ Add new ones at the bottom. Don't rewrite old ones, supersede them.
 | No signup, one account made by command | One user, smaller attack surface | No multi-user |
 | Public subdomain with login, not tailnet only | Usable from any device | Must harden auth |
 | MCP with bearer token, no OAuth | Enough for Claude Code | claude.ai connectors would need OAuth later |
-| MCP cannot delete or send | A mistake there is hard to undo | Those are manual |
+| MCP cannot delete or send; it can void and change settings (2026-12-20) | Deletes and emails are hard to undo; the owner wants the rest from Claude | Business email and payment instructions stay web-only, so a tricked model cannot redirect money |
 | Schema written in full during foundation | Parallel agents can't collide on migrations | Some early guesses get revised |
 | Server-rendered SVG charts | No chart library | Less interactivity |
 | Email the invoice PDF as an attachment, no view link | No unauthenticated client page to secure | No way to see whether a client opened it |
