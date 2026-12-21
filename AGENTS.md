@@ -6,6 +6,7 @@ A single-user replacement for FreshBooks: time, clients, invoices, expenses, mil
 - What to build: `docs/PLAN.md`
 - Why: `docs/DECISIONS.md`
 - Private notes, if present: `docs/PRIVATE.md`
+- This repo is public. Tracked files use `example.com` placeholders; the real domain lives in `docs/PRIVATE.md`.
 
 ## Rules that always apply
 
