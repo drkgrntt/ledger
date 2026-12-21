@@ -32,7 +32,7 @@ templ Dashboard(d DashboardData) {
 		<h2>Last 12 months</h2>
 		@reportsChart(d.Months)
 		@reportsMonthTable(d.Months)
-		<script src="/static/js/time.js" defer></script>
+		<script src={ asset("js/time.js") } defer></script>
 	}
 }
 

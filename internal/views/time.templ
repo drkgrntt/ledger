@@ -217,7 +217,7 @@ templ Time(p TimePage) {
 				<a class="button button-quiet" href={ templ.SafeURL(p.NextURL) }>Older</a>
 			}
 		</div>
-		<script src="/static/js/time.js" defer></script>
+		<script src={ asset("js/time.js") } defer></script>
 	}
 }
 
@@ -270,6 +270,6 @@ templ TimeEdit(id string, f TimeForm, p TimePickers, message string) {
 		<form class="time-delete" method="post" action={ templ.SafeURL("/time/" + id + "/delete") } data-time-confirm="Delete this entry?">
 			<button type="submit" class="button-danger">Delete entry</button>
 		</form>
-		<script src="/static/js/time.js" defer></script>
+		<script src={ asset("js/time.js") } defer></script>
 	}
 }

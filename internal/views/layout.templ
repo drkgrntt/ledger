@@ -24,21 +24,21 @@ templ document(title string) {
 			<meta name="color-scheme" content="light dark"/>
 			<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"/>
 			<meta name="theme-color" content="#1e1e22" media="(prefers-color-scheme: dark)"/>
-			<link rel="manifest" href="/static/manifest.json"/>
-			<link rel="icon" type="image/png" href="/static/icons/icon-192.png"/>
-			<link rel="apple-touch-icon" href="/static/icons/icon-180.png"/>
+			<link rel="manifest" href={ asset("manifest.json") }/>
+			<link rel="icon" type="image/png" href={ asset("icons/icon-192.png") }/>
+			<link rel="apple-touch-icon" href={ asset("icons/icon-180.png") }/>
 			// The CSP blocks inline styles and eval, so htmx must not use them.
 			<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false}'/>
 			<title>{ title } · ledger</title>
-			<link rel="stylesheet" href="/static/css/app.css"/>
-			<link rel="stylesheet" href="/static/css/clients.css"/>
-			<link rel="stylesheet" href="/static/css/time.css"/>
-			<link rel="stylesheet" href="/static/css/invoices.css"/>
-			<link rel="stylesheet" href="/static/css/expenses.css"/>
-			<link rel="stylesheet" href="/static/css/recurring.css"/>
-			<link rel="stylesheet" href="/static/css/mileage.css"/>
-			<link rel="stylesheet" href="/static/css/reports.css"/>
-			<script src="/static/js/htmx.min.js" defer></script>
+			<link rel="stylesheet" href={ asset("css/app.css") }/>
+			<link rel="stylesheet" href={ asset("css/clients.css") }/>
+			<link rel="stylesheet" href={ asset("css/time.css") }/>
+			<link rel="stylesheet" href={ asset("css/invoices.css") }/>
+			<link rel="stylesheet" href={ asset("css/expenses.css") }/>
+			<link rel="stylesheet" href={ asset("css/recurring.css") }/>
+			<link rel="stylesheet" href={ asset("css/mileage.css") }/>
+			<link rel="stylesheet" href={ asset("css/reports.css") }/>
+			<script src={ asset("js/htmx.min.js") } defer></script>
 		</head>
 		<body>
 			{ children... }
