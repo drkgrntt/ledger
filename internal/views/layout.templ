@@ -46,23 +46,41 @@ templ document(title string) {
 	</html>
 }
 
-// Layout wraps a signed-in page. active is the nav path to highlight.
+templ navLinks(active string) {
+	for _, item := range navItems {
+		if item.Path == active {
+			<a href={ templ.SafeURL(item.Path) } aria-current="page">{ item.Label }</a>
+		} else {
+			<a href={ templ.SafeURL(item.Path) }>{ item.Label }</a>
+		}
+	}
+}
+
+templ logoutForm() {
+	<form method="post" action="/logout">
+		<button type="submit" class="button-quiet">Log out</button>
+	</form>
+}
+
+// Layout wraps a signed-in page. active is the nav path to highlight. Phones get
+// the menu, wider screens the bar; CSS hides the other.
 templ Layout(title, active string) {
 	@document(title) {
 		<header class="topbar">
 			<a class="brand" href="/">ledger</a>
-			<form method="post" action="/logout">
-				<button type="submit" class="button-quiet">Log out</button>
-			</form>
+			<div class="topbar-logout">
+				@logoutForm()
+			</div>
+			<details class="menu">
+				<summary aria-label="Menu"><span aria-hidden="true">☰</span></summary>
+				<nav class="menu-panel" aria-label="Main">
+					@navLinks(active)
+					@logoutForm()
+				</nav>
+			</details>
 		</header>
 		<nav class="nav" aria-label="Main">
-			for _, item := range navItems {
-				if item.Path == active {
-					<a href={ templ.SafeURL(item.Path) } aria-current="page">{ item.Label }</a>
-				} else {
-					<a href={ templ.SafeURL(item.Path) }>{ item.Label }</a>
-				}
-			}
+			@navLinks(active)
 		</nav>
 		<main class="page">
 			{ children... }
