@@ -5,6 +5,7 @@ A single-user replacement for FreshBooks: time, clients, invoices, expenses, mil
 - Where we are: `docs/STATUS.md` (read first, update before stopping)
 - What to build: `docs/PLAN.md`
 - Why: `docs/DECISIONS.md`
+- Private notes, if present: `docs/PRIVATE.md`
 
 ## Rules that always apply
 
@@ -12,5 +13,6 @@ A single-user replacement for FreshBooks: time, clients, invoices, expenses, mil
 - SQL and business rules live in `internal/<domain>`, not controllers or MCP tools.
 - Every new route requires auth.
 - Imports are idempotent and dry-run by default.
+- Server, security and real-data notes go in `docs/PRIVATE.md`, never in tracked files.
 - Never commit `.env`, FreshBooks exports or receipts. The importer handles real financial data.
 - Don't add features or dependencies outside the plan without asking.

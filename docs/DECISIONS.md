@@ -22,7 +22,7 @@ Add new ones at the bottom. Don't rewrite old ones, supersede them.
 | Email the invoice PDF as an attachment, no view link | No unauthenticated client page to secure | No way to see whether a client opened it |
 | Invoice PDFs with `codeberg.org/go-pdf/fpdf`, DejaVu font embedded | Pure Go, and non-Latin client names render | About 1.3 MB in the binary; no CJK or emoji |
 | Only drafts are editable | A sent invoice stays what the client received | Fixing a typo means void and reissue |
-| Runtime image is `postgres:13-alpine` | `pg_dump` and `pg_restore` match the server's version | Postgres 13 is end of life; see STATUS |
+| Runtime image is `postgres:13-alpine` | `pg_dump` and `pg_restore` match the server's version | Postgres 13 is end of life |
 | MCP over stateless JSON, SDK localhost check off | Works through Fiber and nginx; bearer token and Origin check guard it | No server-pushed messages |
 | Separate `other_income` table | Money received without an invoice (FreshBooks has it) is still income for tax prep, and forcing it onto a fake invoice would distort invoice lists | Another table to report on; no entry screen yet |
 | Import reads the API into files, then maps offline, dry run by default | The API is read once, mapping is testable, and a dry run in a rolled-back transaction shows constraint errors before anything is written | Two steps (`fetch`, `run`) |
