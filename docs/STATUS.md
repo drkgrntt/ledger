@@ -14,10 +14,8 @@ Built and deployed. Moving off FreshBooks is in progress.
       (`business_settings.cutover_at`) set.
 - [ ] Confirm the assumptions table in PLAN.md and the choices below
 - [ ] Confirm a nightly backup restores
-- [ ] Later (not before cutover): MCP `update_expense`, so a wrong amount can be fixed without the
-      site. Change only the given fields, like `update_recurring_rule` (`expenses.Update` replaces
-      every field, so read the expense first). No delete. Add tests for unknown id, bad amount and
-      omitted fields keeping their values.
+- [x] MCP `update_expense` (branch `mcp-update-expense`, 2026-12-21, not merged or deployed): changes only the
+      given fields, cannot delete. Deploy it before relying on it from Claude.
 
 ## Choices to confirm (current behavior)
 

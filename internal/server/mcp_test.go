@@ -106,7 +106,7 @@ func toolNames(t *testing.T, s *sdk.ClientSession) []string {
 	return names
 }
 
-var writeTools = []string{"log_time", "create_expense", "log_trip", "draft_invoice", "record_payment",
+var writeTools = []string{"log_time", "create_expense", "update_expense", "log_trip", "draft_invoice", "record_payment",
 	"create_recurring_rule", "update_recurring_rule", "pause_recurring_rule", "resume_recurring_rule",
 	"create_client", "void_invoice", "update_business_settings", "create_category", "update_category",
 	"create_mileage_rate", "update_mileage_rate"}
@@ -244,6 +244,77 @@ func TestMCPTools(t *testing.T) {
 	}
 	if _, msg := call(t, s, "search_trips", map[string]any{}); msg != "something went wrong" {
 		t.Errorf("leaked: %q", msg)
+	}
+}
+
+func TestMCPUpdateExpense(t *testing.T) {
+	app, d := newApp(t)
+	ctx := context.Background()
+	client, err := clients.Create(ctx, d.DB, clients.Input{Name: "Acme", DefaultRateCents: 10000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Software", "Travel"} {
+		if _, err := expenses.CreateCategory(ctx, d.DB, expenses.CategoryInput{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := connect(t, listen(t, app), newToken(t, d, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := must(t, s, "create_expense", map[string]any{"date": "2030-03-04", "vendor": "Host Co",
+		"category": "Software", "amount": "10.80", "tax": "0.80", "client_id": client.ID.String(), "note": "domain"})
+	eid := made["id"].(string)
+
+	// Only the given fields change.
+	got := must(t, s, "update_expense", map[string]any{"expense_id": eid, "amount": "12.00"})
+	if got["id"] != eid || got["amount"].(map[string]any)["cents"] != 1200.0 {
+		t.Errorf("amount not changed: %v", got)
+	}
+	if got["vendor"] != "Host Co" || got["category"] != "Software" || got["date"] != "2030-03-04" ||
+		got["note"] != "domain" || got["client"] != "Acme" || got["tax"].(map[string]any)["cents"] != 80.0 {
+		t.Errorf("omitted fields changed: %v", got)
+	}
+
+	// Each field can change, and an empty client id and an empty note clear them.
+	got = must(t, s, "update_expense", map[string]any{"expense_id": eid, "date": "2030-03-05", "vendor": "New Co",
+		"category": "Travel", "tax": "", "client_id": "", "note": ""})
+	if got["date"] != "2030-03-05" || got["vendor"] != "New Co" || got["category"] != "Travel" ||
+		got["tax"].(map[string]any)["cents"] != 0.0 || got["client"] != nil || got["note"] != nil { // cleared fields are left out of the JSON
+		t.Errorf("fields not changed: %v", got)
+	}
+	if got["amount"].(map[string]any)["cents"] != 1200.0 {
+		t.Errorf("amount moved: %v", got)
+	}
+
+	// A refund keeps its sign.
+	got = must(t, s, "update_expense", map[string]any{"expense_id": eid, "amount": "-5.00"})
+	if got["amount"].(map[string]any)["cents"] != -500.0 {
+		t.Errorf("refund: %v", got)
+	}
+
+	bad := []map[string]any{
+		{"expense_id": ""},
+		{"expense_id": "junk", "amount": "1"},
+		{"expense_id": "00000000-0000-0000-0000-000000000001", "amount": "1"}, // unknown id
+		{"expense_id": eid, "amount": "1.005"},
+		{"expense_id": eid, "amount": 12.5}, // no floats
+		{"expense_id": eid, "category": "nope"},
+		{"expense_id": eid, "date": "yesterday"},
+		{"expense_id": eid, "client_id": "junk"},
+		{"expense_id": eid, "tax": "99.00"}, // more tax than the amount
+	}
+	for _, args := range bad {
+		if _, msg := call(t, s, "update_expense", args); msg == "" {
+			t.Errorf("update_expense %v succeeded", args)
+		}
+	}
+	// A rejected change leaves the expense as it was.
+	after := items(must(t, s, "search_expenses", map[string]any{"from": "2030-03-01", "to": "2030-03-31"}))
+	if len(after) != 1 || after[0].(map[string]any)["amount"].(map[string]any)["cents"] != -500.0 ||
+		after[0].(map[string]any)["vendor"] != "New Co" {
+		t.Errorf("rejected updates changed the expense: %v", after)
 	}
 }
 

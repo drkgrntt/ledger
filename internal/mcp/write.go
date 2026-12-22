@@ -34,6 +34,18 @@ type expenseInput struct {
 	Note     string `json:"note,omitempty"`
 }
 
+// expenseChange leaves alone whatever is not given.
+type expenseChange struct {
+	ExpenseID string  `json:"expense_id"`
+	Date      *string `json:"date,omitempty"`
+	Vendor    *string `json:"vendor,omitempty"`
+	Category  *string `json:"category,omitempty" jsonschema:"category name or id"`
+	Amount    *string `json:"amount,omitempty" jsonschema:"total paid including tax, such as 12.50; negative for a refund"`
+	Tax       *string `json:"tax,omitempty" jsonschema:"the tax part of the amount; empty string means none"`
+	ClientID  *string `json:"client_id,omitempty" jsonschema:"empty string removes the client"`
+	Note      *string `json:"note,omitempty" jsonschema:"empty string clears the note"`
+}
+
 type tripInput struct {
 	Date     string `json:"date,omitempty" jsonschema:"default today"`
 	Miles    string `json:"miles" jsonschema:"such as 12.4"`
@@ -108,6 +120,7 @@ type ruleRef struct {
 func (t tools) addWriteTools(s *sdk.Server) {
 	add(s, "log_time", "Record time worked.", false, t.logTime)
 	add(s, "create_expense", "Record an expense. A new vendor name is created.", false, t.createExpense)
+	add(s, "update_expense", "Fix an expense that was recorded wrong. Only the given fields change. It cannot delete.", false, t.updateExpense)
 	add(s, "log_trip", "Record a business trip.", false, t.logTrip)
 	add(s, "draft_invoice", "Create a draft invoice from lines or from unbilled time. It is not sent.", false, t.draftInvoice)
 	add(s, "record_payment", "Record money received on a sent invoice. No money moves.", false, t.recordPayment)
@@ -183,6 +196,61 @@ func (t tools) createExpense(ctx context.Context, in expenseInput) (any, error) 
 	}
 	expenseID, err := expenses.Create(ctx, t.DB, e)
 	if err != nil {
+		return nil, err
+	}
+	saved, err := expenses.Get(ctx, t.DB, expenseID)
+	if err != nil {
+		return nil, err
+	}
+	return viewExpense(saved), nil
+}
+
+func (t tools) updateExpense(ctx context.Context, in expenseChange) (any, error) {
+	expenseID, err := requiredID("expense_id", in.ExpenseID)
+	if err != nil {
+		return nil, err
+	}
+	old, err := expenses.Get(ctx, t.DB, expenseID)
+	if err != nil {
+		return nil, err
+	}
+	// expenses.Update replaces every field, so start from what is stored.
+	e := expenses.Input{
+		SpentOn: old.SpentOn, Vendor: old.Vendor, CategoryID: old.CategoryID, ClientID: old.ClientID,
+		AmountCents: old.AmountCents, TaxCents: old.TaxCents, Note: old.Note,
+	}
+	if in.Date != nil {
+		if e.SpentOn, err = day("date", *in.Date, old.SpentOn); err != nil {
+			return nil, err
+		}
+	}
+	if in.Vendor != nil {
+		e.Vendor = *in.Vendor
+	}
+	if in.Note != nil {
+		e.Note = *in.Note
+	}
+	if in.Category != nil {
+		if e.CategoryID, err = t.category(ctx, *in.Category); err != nil {
+			return nil, err
+		}
+	}
+	if in.ClientID != nil {
+		if e.ClientID, err = id("client_id", *in.ClientID); err != nil {
+			return nil, err
+		}
+	}
+	if in.Amount != nil {
+		if e.AmountCents, err = cents("amount", *in.Amount); err != nil {
+			return nil, err
+		}
+	}
+	if in.Tax != nil {
+		if e.TaxCents, err = optionalCents("tax", *in.Tax); err != nil {
+			return nil, err
+		}
+	}
+	if err := expenses.Update(ctx, t.DB, expenseID, e); err != nil {
 		return nil, err
 	}
 	saved, err := expenses.Get(ctx, t.DB, expenseID)
