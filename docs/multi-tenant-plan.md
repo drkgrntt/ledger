@@ -173,3 +173,37 @@ does get built, the order is: tests, migration, queries, auth, MCP, UI.
 - Is the second copy enough for the Eric and Jake cases? (Recommended: yes.)
 - Per-user or per-org running timer?
 - Does a partner need a role that cannot see settings or tokens?
+
+## Tenancy rules (written 2026-12-22; copy into `AGENTS.md` when the build starts)
+
+Docs do not prevent mistakes, tests do. These rules are enforced by the lint and
+schema tests below; if a rule and a test disagree, fix the test only with the
+owner's say-so.
+
+1. Every owned table has `org_id uuid NOT NULL`. A new table is either owned
+   (add it to the schema test's list) or on the short "global" list
+   (`users`, `orgs`, `memberships`). There is no third kind.
+2. Every SQL statement touching an owned table filters or inserts `org_id`:
+   `SELECT`, `UPDATE`, `DELETE`, joins on both sides, subselects, `COUNT`s, and
+   report queries. The only exceptions are named in the lint test: migrations,
+   whole-database backup, and the job that lists orgs.
+3. The org comes from the session or the API token, through the context. Never
+   from a form field, query string, URL, JSON body or header the client sets.
+4. Look up by id AND org: `WHERE id = $1 AND org_id = $2`. A miss is a 404,
+   never 403, so ids in other orgs look like they do not exist.
+5. A child row (line, payment, receipt, note, reminder) takes its org from its
+   parent when inserted, and the insert fails if the two differ.
+6. `orgctx.From(ctx)` errors when the org is missing. Never default to a
+   "first org" or a "current org" global. Fail closed.
+7. A new route, MCP tool or job ships with a cross-tenant test in the same
+   change: log in as org A, touch org B's record by id, expect 404 or no rows,
+   and check B's row is unchanged. Use two orgs in every test fixture.
+8. Unique constraints and indexes on owned tables start with `org_id`.
+9. Jobs loop over orgs and set the org in the context for each. Nothing reads
+   across orgs except backup.
+10. Errors, logs and exports never include another org's data or ids.
+11. When unsure whether something is per-org, treat it as per-org and ask.
+12. Enforced by: the SQL lint test (every owned-table statement mentions
+    `org_id`), the schema test (every owned table has `org_id NOT NULL`, no
+    unique index lacks it), and the cross-tenant tests. All three run in
+    `make test` and CI.
