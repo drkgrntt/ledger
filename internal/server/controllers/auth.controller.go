@@ -18,6 +18,13 @@ import (
 // maxEmailLen is the longest valid email address.
 const maxEmailLen = 254
 
+// budgetKey is the failed-login budget's key for an email. The key is held in
+// memory for an hour, so an email too long to be real has none and is refused.
+func budgetKey(email string) (string, bool) {
+	key := strings.ToLower(strings.TrimSpace(email))
+	return key, len(key) <= maxEmailLen
+}
+
 func init() {
 	Register(func(app fiber.Router, d Deps) {
 		app.Get("/health", func(c *fiber.Ctx) error {
@@ -38,9 +45,8 @@ func init() {
 		failures := middleware.NewBudget(10, 100, time.Hour, d.Now)
 		app.Post("/login", limit, func(c *fiber.Ctx) error {
 			email := c.FormValue("email")
-			key := strings.ToLower(strings.TrimSpace(email))
-			// The key is held in memory for an hour, so it must stay small.
-			if len(key) > maxEmailLen {
+			key, ok := budgetKey(email)
+			if !ok {
 				c.Status(fiber.StatusUnprocessableEntity)
 				return Render(c, views.Login("", "Wrong email or password."))
 			}
