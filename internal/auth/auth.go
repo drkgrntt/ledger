@@ -1,4 +1,4 @@
-// Package auth holds the one account, its passwords and its sessions.
+// Package auth holds the people, their orgs and roles, passwords and sessions.
 package auth
 
 import (

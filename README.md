@@ -1,6 +1,6 @@
 # ledger
 
-A single-user replacement for FreshBooks. Plan and status are in `docs/`.
+A multi-tenant replacement for FreshBooks. Plan and status are in `docs/`.
 
 ## Setup
 
@@ -9,7 +9,8 @@ Needs Go 1.26, `templ` v0.3.977 and Docker.
 ```sh
 cp .env.example .env    # then set DB_PASSWORD
 make docker-run         # local Postgres 13
-go run ./cmd/createuser -email you@example.com   # prompts for a password
+org=$(go run ./cmd/createorg -name "Personal")     # prints the org's id
+go run ./cmd/createuser -email you@example.com -org "$org" -role owner   # prompts for a password
 make run                # http://localhost:8080
 ```
 
@@ -22,8 +23,22 @@ make run                # http://localhost:8080
 | `make run` / `make watch` | run, or run with live reload (`air`) |
 | `make docker-run` / `docker-down` | start or stop the dev database |
 
-`createuser` with a new email replaces the one account and signs out everywhere.
-In Docker: `docker compose run --rm --entrypoint ./createuser web -email you@example.com`.
+There is no signup. Everything belongs to an org, and a person can be in several
+(the menu in the top bar switches between them):
+
+```sh
+go run ./cmd/createorg -name "Me and Jake"                  # prints the id
+go run ./cmd/createuser -email jake@example.com -org <id>   # new account, asks for a password
+go run ./cmd/createuser -email you@example.com -org <id> -join   # existing account joins
+go run ./cmd/createuser -email jake@example.com -reset      # new password; signs that account out
+```
+
+`createuser` refuses an email that already has an account unless you pass `-join`
+or `-reset`. In Docker, run `./createorg` and `./createuser` the same way:
+`docker compose run --rm --entrypoint ./createuser web -email you@example.com -org <id>`.
+
+The FreshBooks importer needs the org: `go run ./cmd/import -org <id> ...`. Time
+logged by an API token goes to that org's oldest owner.
 
 ## Env vars
 

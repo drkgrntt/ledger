@@ -27,18 +27,20 @@ func TestUsers(t *testing.T) {
 		{"nope", "password123"}, {"Name <a@b.co>", "password123"},
 		{"a@b.co", "short"}, {"a@b.co", strings.Repeat("x", 73)},
 	} {
-		if _, ok := apperr.Message(s.UpsertUser(ctx, c[0], c[1])); !ok {
-			t.Errorf("UpsertUser(%q, %d bytes) should be invalid", c[0], len(c[1]))
+		if _, err := s.CreateUser(ctx, c[0], c[1]); err == nil {
+			t.Errorf("CreateUser(%q, %d bytes) should be invalid", c[0], len(c[1]))
+		} else if _, ok := apperr.Message(err); !ok {
+			t.Errorf("CreateUser(%q, %d bytes): %v", c[0], len(c[1]), err)
 		}
 	}
 
 	long := strings.Repeat("x", 72)
-	if err := s.UpsertUser(ctx, "a@b.co", long); err != nil {
-		t.Fatal(err)
-	}
-	id, err := s.Authenticate(ctx, "A@B.co", long)
+	id, err := s.CreateUser(ctx, "a@b.co", long)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got, err := s.Authenticate(ctx, "A@B.co", long); err != nil || got != id {
+		t.Fatal(got, err)
 	}
 	for _, c := range [][2]string{{"a@b.co", "wrong-password"}, {"x@b.co", long}, {"a@b.co", long + "y"}, {"", ""}} {
 		if _, err := s.Authenticate(ctx, c[0], c[1]); !errors.Is(err, auth.ErrBadLogin) {
@@ -46,35 +48,84 @@ func TestUsers(t *testing.T) {
 		}
 	}
 
-	if _, err := s.CreateSession(ctx, id, time.Now()); err != nil {
+	// A second account is a second account. The first is left alone, and so are
+	// its sessions.
+	org, err := s.CreateOrg(ctx, "Test Org")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpsertUser(ctx, "new@b.co", "password456"); err != nil {
+	if err := s.AddMember(ctx, id, org, auth.RoleOwner); err != nil {
 		t.Fatal(err)
 	}
-	if count("users") != 1 || count("sessions") != 0 {
+	if _, err := s.CreateSession(ctx, id, org, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateUser(ctx, "new@b.co", "password456"); err != nil {
+		t.Fatal(err)
+	}
+	if count("users") != 2 || count("sessions") != 1 {
 		t.Fatalf("users=%d sessions=%d", count("users"), count("sessions"))
 	}
-	if _, err := s.Authenticate(ctx, "a@b.co", long); !errors.Is(err, auth.ErrBadLogin) {
-		t.Error("old login still works")
+	if _, err := s.Authenticate(ctx, "a@b.co", long); err != nil {
+		t.Error("the first login was disturbed:", err)
 	}
-	if _, err := s.Authenticate(ctx, "new@b.co", "password456"); err != nil {
+
+	// An email already in use is refused, in any case, and nothing changes.
+	for _, email := range []string{"a@b.co", "A@B.CO"} {
+		if _, err := s.CreateUser(ctx, email, "password789"); !errors.Is(err, auth.ErrUserExists) {
+			t.Errorf("CreateUser(%q) over an existing account: %v", email, err)
+		}
+	}
+	if _, err := s.Authenticate(ctx, "a@b.co", long); err != nil {
+		t.Error("an existing account was overwritten:", err)
+	}
+	if _, err := s.Authenticate(ctx, "a@b.co", "password789"); err == nil {
+		t.Error("the refused password works")
+	}
+
+	// A reset changes one account and signs that one out.
+	if _, err := s.CreateSession(ctx, id, org, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetPassword(ctx, "nobody@b.co", "password789"); !errors.Is(err, auth.ErrNoUser) {
+		t.Errorf("reset of an unknown account: %v", err)
+	}
+	if err := s.SetPassword(ctx, "new@b.co", "password789"); err != nil {
+		t.Fatal(err)
+	}
+	if count("sessions") != 2 {
+		t.Errorf("another account's reset ended %d sessions", 2-count("sessions"))
+	}
+	if _, err := s.Authenticate(ctx, "new@b.co", "password456"); !errors.Is(err, auth.ErrBadLogin) {
+		t.Error("the old password still works")
+	}
+	if _, err := s.Authenticate(ctx, "new@b.co", "password789"); err != nil {
 		t.Error(err)
+	}
+	if err := s.SetPassword(ctx, "a@b.co", "password789"); err != nil {
+		t.Fatal(err)
+	}
+	if count("sessions") != 0 {
+		t.Errorf("a reset left %d of that account's sessions", count("sessions"))
 	}
 }
 
 func TestSessions(t *testing.T) {
 	ctx := context.Background()
 	s := auth.New(testutil.NewDB(t))
-	if err := s.UpsertUser(ctx, "a@b.co", "password123"); err != nil {
-		t.Fatal(err)
-	}
-	id, err := s.Authenticate(ctx, "a@b.co", "password123")
+	id, err := s.CreateUser(ctx, "a@b.co", "password123")
 	if err != nil {
 		t.Fatal(err)
 	}
+	org, err := s.CreateOrg(ctx, "Test Org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddMember(ctx, id, org, auth.RoleOwner); err != nil {
+		t.Fatal(err)
+	}
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	old, err := s.CreateSession(ctx, id, start)
+	old, err := s.CreateSession(ctx, id, org, start)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,10 +171,10 @@ func TestSessions(t *testing.T) {
 		t.Fatal("logout with previous token should end the session", err)
 	}
 
-	if _, err := s.CreateSession(ctx, id, start); err != nil {
+	if _, err := s.CreateSession(ctx, id, org, start); err != nil {
 		t.Fatal(err)
 	}
-	keep, err := s.CreateSession(ctx, id, day)
+	keep, err := s.CreateSession(ctx, id, org, day)
 	if err != nil {
 		t.Fatal(err)
 	}

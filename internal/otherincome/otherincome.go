@@ -13,6 +13,7 @@ import (
 	"ledger/internal/apperr"
 	"ledger/internal/dates"
 	"ledger/internal/importer"
+	"ledger/internal/orgctx"
 )
 
 // Income is one row.
@@ -54,11 +55,15 @@ func Create(ctx context.Context, db *sql.DB, in Input) (uuid.UUID, error) {
 	if err != nil {
 		return uuid.Nil, err
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
 	var id uuid.UUID
 	err = db.QueryRowContext(ctx, `
-		INSERT INTO other_income (received_on, amount_cents, payer, category, method, note)
-		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-		in.ReceivedOn, in.AmountCents, in.Payer, in.Category, in.Method, in.Note).Scan(&id)
+		INSERT INTO other_income (org_id, received_on, amount_cents, payer, category, method, note)
+		VALUES ($7, $1, $2, $3, $4, $5, $6) RETURNING id`,
+		in.ReceivedOn, in.AmountCents, in.Payer, in.Category, in.Method, in.Note, org).Scan(&id)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("create other income: %w", err)
 	}
@@ -76,11 +81,15 @@ func Import(ctx context.Context, db importer.DBTX, in Input, source, externalID 
 	if source == "" || externalID == "" {
 		return false, apperr.Invalid("An imported row needs a source and an id.")
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return false, err
+	}
 	res, err := db.ExecContext(ctx, `
-		INSERT INTO other_income (received_on, amount_cents, payer, category, method, note, source, external_id, source_data)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		ON CONFLICT (source, external_id) DO NOTHING`,
-		in.ReceivedOn, in.AmountCents, in.Payer, in.Category, in.Method, in.Note, source, externalID, nullJSON(raw))
+		INSERT INTO other_income (org_id, received_on, amount_cents, payer, category, method, note, source, external_id, source_data)
+		VALUES ($10, $1, $2, $3, $4, $5, $6, $7, $8, $9)
+		ON CONFLICT (org_id, source, external_id) DO NOTHING`,
+		in.ReceivedOn, in.AmountCents, in.Payer, in.Category, in.Method, in.Note, source, externalID, nullJSON(raw), org)
 	if err != nil {
 		return false, fmt.Errorf("import other income: %w", err)
 	}
@@ -101,10 +110,14 @@ func List(ctx context.Context, db *sql.DB, from, to dates.Date, limit int) (item
 	if limit < 1 || limit > 1000 {
 		limit = 1000
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT id, received_on, amount_cents, payer, category, method, note
-		FROM other_income WHERE received_on BETWEEN $1 AND $2
-		ORDER BY received_on DESC, created_at DESC, id LIMIT $3`, from, to, limit)
+		FROM other_income WHERE org_id = $4 AND received_on BETWEEN $1 AND $2
+		ORDER BY received_on DESC, created_at DESC, id LIMIT $3`, from, to, limit, org)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list other income: %w", err)
 	}
@@ -120,8 +133,8 @@ func List(ctx context.Context, db *sql.DB, from, to dates.Date, limit int) (item
 		return nil, 0, err
 	}
 	err = db.QueryRowContext(ctx, `
-		SELECT COALESCE(SUM(amount_cents), 0)::bigint FROM other_income WHERE received_on BETWEEN $1 AND $2`,
-		from, to).Scan(&totalCents)
+		SELECT COALESCE(SUM(amount_cents), 0)::bigint FROM other_income WHERE org_id = $3 AND received_on BETWEEN $1 AND $2`,
+		from, to, org).Scan(&totalCents)
 	if err != nil {
 		return nil, 0, fmt.Errorf("sum other income: %w", err)
 	}

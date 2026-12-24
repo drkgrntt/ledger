@@ -1,7 +1,6 @@
 package server_test
 
 import (
-	"context"
 	"net/url"
 	"strings"
 	"testing"
@@ -26,8 +25,8 @@ func TestClientsAndTimePages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
 	res, _ := do(t, app, "POST", "/login", opts{form: addUser(t, d)})
+	ctx := testOrg(t, d)
 	cookie := cookieFrom(res).Value
 
 	get := func(path string, status int, contains ...string) string {

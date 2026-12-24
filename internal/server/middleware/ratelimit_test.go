@@ -9,11 +9,11 @@ import (
 )
 
 // keyFor runs one request through a Fiber app and returns the rate-limit key
-// clientKey chose for it.
+// ClientKey chose for it.
 func keyFor(t *testing.T, headers map[string]string) string {
 	t.Helper()
 	app := fiber.New()
-	app.Get("/", func(c *fiber.Ctx) error { return c.SendString(clientKey(c)) })
+	app.Get("/", func(c *fiber.Ctx) error { return c.SendString(ClientKey(c)) })
 	req := httptest.NewRequest("GET", "/", nil)
 	for k, v := range headers {
 		req.Header.Set(k, v)

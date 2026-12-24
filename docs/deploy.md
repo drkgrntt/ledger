@@ -38,13 +38,22 @@ Copy the repo to the server, then `cp .env.example .env`, `chmod 600 .env` and s
 | `OWNER_EMAIL` | where backup failures go |
 | `R2_ACCOUNT_ID` `R2_ACCESS_KEY_ID` `R2_SECRET_ACCESS_KEY` `R2_BUCKET` | from Cloudflare |
 
-## 3. Start and make the account
+## 3. Start and make the org and account
+
+`deploy/server-setup.sh` does this on a first run. By hand, once the app is up (it runs the
+migrations on start):
 
 ```sh
 docker compose up -d --build
 docker compose logs -f web      # wait for "listening"
-docker compose run --rm --entrypoint ./createuser web -email you@example.com
+org=$(docker compose run --rm -T --entrypoint ./createorg web -name "Personal")
+docker compose run --rm --entrypoint ./createuser web -email you@example.com -org "$org" -role owner
 ```
+
+**Upgrading an existing install to multi-tenant:** migrations 00003 to 00006 run on startup
+and put all existing data in one org named "Personal", with every existing user as owner. Take
+a backup first, and ship the migration and the new build together: the old build cannot run
+against the new schema. Afterwards check `orgs`, `memberships` and a P&L total.
 
 ## 4. nginx and TLS
 

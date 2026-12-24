@@ -9,7 +9,9 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
+	"ledger/internal/orgctx"
 	"ledger/internal/reports"
+	"ledger/internal/server/middleware"
 	"ledger/internal/views"
 )
 
@@ -18,6 +20,10 @@ const exportTimeout = 10 * time.Minute
 
 func init() {
 	Register(func(app fiber.Router, d Deps) {
+		// The export holds the whole org's books, its members' emails and its
+		// token names, so only an owner downloads it.
+		app.Use("/settings/export", middleware.RequireOwner(d))
+
 		app.Get("/settings/export", func(c *fiber.Ctx) error {
 			return Render(c, views.SettingsExport())
 		})
@@ -43,7 +49,12 @@ func init() {
 // streams the file.
 func exportStream(c *fiber.Ctx, filename, onError string, open func(context.Context) (*reports.Stream, error)) error {
 	// Not the request's context: the body is written after the handler returns.
-	ctx, cancel := context.WithTimeout(context.Background(), exportTimeout)
+	// It still has to say which org the file is of.
+	org, err := orgctx.From(c.UserContext())
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(orgctx.With(context.Background(), org), exportTimeout)
 	stream, err := open(ctx)
 	if err != nil {
 		cancel()

@@ -1,7 +1,6 @@
 package otherincome
 
 import (
-	"context"
 	"testing"
 
 	"ledger/internal/apperr"
@@ -11,7 +10,8 @@ import (
 
 func TestCreateAndList(t *testing.T) {
 	t.Parallel()
-	db, ctx := testutil.NewDB(t), context.Background()
+	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	in := Input{ReceivedOn: dates.New(2026, 3, 1), AmountCents: 12345, Payer: " Acme ", Category: "other", Method: "Check"}
 	if _, err := Create(ctx, db, in); err != nil {
 		t.Fatal(err)
@@ -30,7 +30,8 @@ func TestCreateAndList(t *testing.T) {
 
 func TestValidation(t *testing.T) {
 	t.Parallel()
-	db, ctx := testutil.NewDB(t), context.Background()
+	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	for name, in := range map[string]Input{
 		"no date":     {AmountCents: 100},
 		"zero amount": {ReceivedOn: dates.New(2026, 1, 1)},
@@ -46,7 +47,8 @@ func TestValidation(t *testing.T) {
 
 func TestImportIsIdempotent(t *testing.T) {
 	t.Parallel()
-	db, ctx := testutil.NewDB(t), context.Background()
+	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	in := Input{ReceivedOn: dates.New(2026, 5, 5), AmountCents: 999, Payer: "Test Bank"}
 	for i, want := range []bool{true, false, false} {
 		got, err := Import(ctx, db, in, "freshbooks", "77", []byte(`{"incomeid":77}`))

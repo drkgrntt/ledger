@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"ledger/internal/apperr"
+	"ledger/internal/orgctx"
 )
 
 const (
@@ -34,6 +35,7 @@ var ErrNoToken = errors.New("no such API token")
 // Token is one token's record. The token itself is not kept.
 type Token struct {
 	ID         uuid.UUID
+	OrgID      uuid.UUID // the one org this token works in
 	Name       string
 	CanWrite   bool
 	LastUsedAt *time.Time
@@ -46,7 +48,8 @@ func hash(secret string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Create makes a token and returns it. This is the only time it can be read.
+// Create makes a token for the context's org and returns it. This is the only
+// time it can be read.
 func Create(ctx context.Context, db *sql.DB, name string, canWrite bool) (string, error) {
 	name = strings.TrimSpace(name)
 	switch {
@@ -57,13 +60,18 @@ func Create(ctx context.Context, db *sql.DB, name string, canWrite bool) (string
 	case utf8.RuneCountInString(name) > maxName:
 		return "", apperr.Invalid("Name is limited to 100 characters.")
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return "", err
+	}
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", fmt.Errorf("random token: %w", err)
 	}
 	secret := prefix + base64.RawURLEncoding.EncodeToString(b)
-	_, err := db.ExecContext(ctx,
-		`INSERT INTO api_tokens (name, token_hash, can_write) VALUES ($1, $2, $3)`, name, hash(secret), canWrite)
+	_, err = db.ExecContext(ctx,
+		`INSERT INTO api_tokens (org_id, name, token_hash, can_write) VALUES ($1, $2, $3, $4)`,
+		org, name, hash(secret), canWrite)
 	if err != nil {
 		return "", fmt.Errorf("create API token: %w", err)
 	}
@@ -72,9 +80,14 @@ func Create(ctx context.Context, db *sql.DB, name string, canWrite bool) (string
 
 // List returns tokens, live ones first, newest first.
 func List(ctx context.Context, db *sql.DB) ([]Token, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT id, name, can_write, last_used_at, revoked_at, created_at FROM api_tokens
-		ORDER BY revoked_at IS NOT NULL, created_at DESC, id LIMIT $1`, maxList)
+		WHERE org_id = $2
+		ORDER BY revoked_at IS NOT NULL, created_at DESC, id LIMIT $1`, maxList, org)
 	if err != nil {
 		return nil, fmt.Errorf("list API tokens: %w", err)
 	}
@@ -92,9 +105,13 @@ func List(ctx context.Context, db *sql.DB) ([]Token, error) {
 
 // Get returns one token.
 func Get(ctx context.Context, db *sql.DB, id uuid.UUID) (Token, error) {
-	t := Token{ID: id}
-	err := db.QueryRowContext(ctx,
-		`SELECT name, can_write, last_used_at, revoked_at, created_at FROM api_tokens WHERE id = $1`, id).
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return Token{}, err
+	}
+	t := Token{ID: id, OrgID: org}
+	err = db.QueryRowContext(ctx,
+		`SELECT name, can_write, last_used_at, revoked_at, created_at FROM api_tokens WHERE id = $1 AND org_id = $2`, id, org).
 		Scan(&t.Name, &t.CanWrite, &t.LastUsedAt, &t.RevokedAt, &t.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Token{}, apperr.ErrNotFound
@@ -107,8 +124,12 @@ func Get(ctx context.Context, db *sql.DB, id uuid.UUID) (Token, error) {
 
 // Revoke turns a token off for good. Revoking twice keeps the first time.
 func Revoke(ctx context.Context, db *sql.DB, id uuid.UUID, now time.Time) error {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	res, err := db.ExecContext(ctx,
-		`UPDATE api_tokens SET revoked_at = COALESCE(revoked_at, $2) WHERE id = $1`, id, now)
+		`UPDATE api_tokens SET revoked_at = COALESCE(revoked_at, $2) WHERE id = $1 AND org_id = $3`, id, now, org)
 	if err != nil {
 		return fmt.Errorf("revoke API token: %w", err)
 	}
@@ -122,16 +143,18 @@ func Revoke(ctx context.Context, db *sql.DB, id uuid.UUID, now time.Time) error 
 	return nil
 }
 
-// Authenticate returns the live token matching secret, or ErrNoToken.
+// Authenticate returns the live token matching secret, or ErrNoToken. The token
+// decides the org, so this is the one lookup that has no org to filter by; the
+// result carries it for the caller to put in the context.
 func Authenticate(ctx context.Context, db *sql.DB, secret string, now time.Time) (Token, error) {
 	var t Token
 	if !strings.HasPrefix(secret, prefix) {
 		return t, ErrNoToken
 	}
 	err := db.QueryRowContext(ctx, `
-		SELECT id, name, can_write, last_used_at, created_at FROM api_tokens
+		SELECT id, org_id, name, can_write, last_used_at, created_at FROM api_tokens
 		WHERE token_hash = $1 AND revoked_at IS NULL`, hash(secret)).
-		Scan(&t.ID, &t.Name, &t.CanWrite, &t.LastUsedAt, &t.CreatedAt)
+		Scan(&t.ID, &t.OrgID, &t.Name, &t.CanWrite, &t.LastUsedAt, &t.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNoToken
 	}
@@ -139,7 +162,7 @@ func Authenticate(ctx context.Context, db *sql.DB, secret string, now time.Time)
 		return t, fmt.Errorf("find API token: %w", err)
 	}
 	if t.LastUsedAt == nil || now.Sub(*t.LastUsedAt) >= touchEvery {
-		if _, err := db.ExecContext(ctx, `UPDATE api_tokens SET last_used_at = $2 WHERE id = $1`, t.ID, now); err != nil {
+		if _, err := db.ExecContext(ctx, `UPDATE api_tokens SET last_used_at = $2 WHERE id = $1 AND org_id = $3`, t.ID, now, t.OrgID); err != nil {
 			return t, fmt.Errorf("mark API token used: %w", err)
 		}
 		t.LastUsedAt = &now

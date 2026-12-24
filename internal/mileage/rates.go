@@ -13,6 +13,7 @@ import (
 
 	"ledger/internal/apperr"
 	"ledger/internal/dates"
+	"ledger/internal/orgctx"
 )
 
 const maxRates = 500
@@ -55,19 +56,23 @@ func Deduct(ctx context.Context, db *sql.DB, from, to dates.Date) (Deduction, er
 	if !validDate(from) || !validDate(to) || to.Before(from) {
 		return d, apperr.Invalid("Choose a start date and a later end date.")
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return d, err
+	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT r.effective_from, r.cents_per_mile::text, sum(t.miles)::numeric(20, 2)::text,
 		       round(sum(t.miles) * r.cents_per_mile)::bigint
 		FROM trips t
 		LEFT JOIN LATERAL (
 			SELECT effective_from, cents_per_mile FROM mileage_rates
-			WHERE effective_from <= t.driven_on
+			WHERE org_id = $4 AND effective_from <= t.driven_on
 			ORDER BY effective_from DESC LIMIT 1
 		) r ON true
-		WHERE t.driven_on BETWEEN $1 AND $2
+		WHERE t.org_id = $4 AND t.driven_on BETWEEN $1 AND $2
 		GROUP BY r.effective_from, r.cents_per_mile
 		ORDER BY r.effective_from
-		LIMIT $3`, from, to, maxRates+1)
+		LIMIT $3`, from, to, maxRates+1, org)
 	if err != nil {
 		return d, fmt.Errorf("mileage deduction: %w", err)
 	}
@@ -94,9 +99,13 @@ func Deduct(ctx context.Context, db *sql.DB, from, to dates.Date) (Deduction, er
 
 // Rates returns rates, newest first.
 func Rates(ctx context.Context, db *sql.DB) ([]Rate, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := db.QueryContext(ctx, `
-		SELECT id, effective_from, cents_per_mile::text FROM mileage_rates
-		ORDER BY effective_from DESC LIMIT $1`, maxRates)
+		SELECT id, effective_from, cents_per_mile::text FROM mileage_rates WHERE org_id = $2
+		ORDER BY effective_from DESC LIMIT $1`, maxRates, org)
 	if err != nil {
 		return nil, fmt.Errorf("list mileage rates: %w", err)
 	}
@@ -114,9 +123,13 @@ func Rates(ctx context.Context, db *sql.DB) ([]Rate, error) {
 
 // GetRate returns one rate.
 func GetRate(ctx context.Context, db *sql.DB, id uuid.UUID) (Rate, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return Rate{}, err
+	}
 	r := Rate{ID: id}
-	err := db.QueryRowContext(ctx,
-		`SELECT effective_from, cents_per_mile::text FROM mileage_rates WHERE id = $1`, id).
+	err = db.QueryRowContext(ctx,
+		`SELECT effective_from, cents_per_mile::text FROM mileage_rates WHERE id = $1 AND org_id = $2`, id, org).
 		Scan(&r.EffectiveFrom, &r.CentsPerMile)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Rate{}, apperr.ErrNotFound
@@ -133,9 +146,13 @@ func CreateRate(ctx context.Context, db *sql.DB, in RateInput) (uuid.UUID, error
 	if err := checkRate(&in); err != nil {
 		return id, err
 	}
-	err := db.QueryRowContext(ctx,
-		`INSERT INTO mileage_rates (effective_from, cents_per_mile) VALUES ($1, $2) RETURNING id`,
-		in.EffectiveFrom, in.CentsPerMile).Scan(&id)
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return id, err
+	}
+	err = db.QueryRowContext(ctx,
+		`INSERT INTO mileage_rates (org_id, effective_from, cents_per_mile) VALUES ($3, $1, $2) RETURNING id`,
+		in.EffectiveFrom, in.CentsPerMile, org).Scan(&id)
 	if err != nil {
 		return id, rateError("create mileage rate", err)
 	}
@@ -147,9 +164,13 @@ func UpdateRate(ctx context.Context, db *sql.DB, id uuid.UUID, in RateInput) err
 	if err := checkRate(&in); err != nil {
 		return err
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	res, err := db.ExecContext(ctx,
-		`UPDATE mileage_rates SET effective_from = $2, cents_per_mile = $3 WHERE id = $1`,
-		id, in.EffectiveFrom, in.CentsPerMile)
+		`UPDATE mileage_rates SET effective_from = $2, cents_per_mile = $3 WHERE id = $1 AND org_id = $4`,
+		id, in.EffectiveFrom, in.CentsPerMile, org)
 	if err := affected(res, err); err != nil {
 		return rateError("update mileage rate", err)
 	}
@@ -158,7 +179,11 @@ func UpdateRate(ctx context.Context, db *sql.DB, id uuid.UUID, in RateInput) err
 
 // DeleteRate removes a rate.
 func DeleteRate(ctx context.Context, db *sql.DB, id uuid.UUID) error {
-	res, err := db.ExecContext(ctx, `DELETE FROM mileage_rates WHERE id = $1`, id)
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
+	res, err := db.ExecContext(ctx, `DELETE FROM mileage_rates WHERE id = $1 AND org_id = $2`, id, org)
 	if err := affected(res, err); err != nil {
 		return fmt.Errorf("delete mileage rate: %w", err)
 	}

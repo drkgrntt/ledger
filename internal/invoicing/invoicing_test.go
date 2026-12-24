@@ -1,7 +1,6 @@
 package invoicing_test
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -19,7 +18,6 @@ import (
 )
 
 var (
-	ctx = context.Background()
 	// 03:00 UTC on the 16th is still the 15th in America/Chicago.
 	now   = time.Date(2026, 6, 16, 3, 0, 0, 0, time.UTC)
 	today = dates.New(2026, 6, 15)
@@ -61,6 +59,7 @@ func line(desc, qty string, unit int64) invoicing.LineInput {
 
 func create(t *testing.T, db *sql.DB, client uuid.UUID, lines ...invoicing.LineInput) uuid.UUID {
 	t.Helper()
+	ctx := testutil.ContextOf(t, db)
 	id, err := invoicing.Create(ctx, db, now, invoicing.Input{ClientID: client, Lines: lines})
 	if err != nil {
 		t.Fatal(err)
@@ -70,6 +69,7 @@ func create(t *testing.T, db *sql.DB, client uuid.UUID, lines ...invoicing.LineI
 
 func get(t *testing.T, db *sql.DB, id uuid.UUID) invoicing.Invoice {
 	t.Helper()
+	ctx := testutil.ContextOf(t, db)
 	v, err := invoicing.Get(ctx, db, id)
 	if err != nil {
 		t.Fatal(err)
@@ -102,6 +102,7 @@ func wantNotFound(t *testing.T, err error) {
 
 func TestCreateDefaultsAndRounding(t *testing.T) {
 	db := testutil.NewDB(t)
+	testutil.OrgContext(t, db)
 	client := newClient(t, db)
 	// Each line rounds half up on its own: 0.5 cent twice is 2, not 1.
 	a := invoicing.LineInput{Description: "a", Quantity: "0.5", UnitCents: 1, TaxName: "VAT", TaxRate: "50"}
@@ -119,6 +120,7 @@ func TestCreateDefaultsAndRounding(t *testing.T) {
 
 func TestCreateValidation(t *testing.T) {
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	client := newClient(t, db)
 	ok := line("x", "1", 100)
 	cases := map[string]struct {
@@ -169,6 +171,7 @@ func TestCreateValidation(t *testing.T) {
 
 func TestNumbers(t *testing.T) {
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	client := newClient(t, db)
 	exec(t, db, `INSERT INTO invoices (client_id, number, issued_on, due_on, source, external_id)
 		VALUES ($1, '0000002', now(), now(), 'freshbooks', '1')`, client)
@@ -206,6 +209,7 @@ const linked = `SELECT count(*) FROM time_entries WHERE invoice_line_id IS NOT N
 
 func TestCreateFromUnbilledTime(t *testing.T) {
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	client := newClient(t, db)
 	own := queryID(t, db, `INSERT INTO projects (client_id, name, rate_cents) VALUES ($1, 'Build', 20000) RETURNING id`, client)
 	inherit := queryID(t, db, `INSERT INTO projects (client_id, name) VALUES ($1, 'Care') RETURNING id`, client)
@@ -300,6 +304,7 @@ func TestCreateFromUnbilledTime(t *testing.T) {
 
 func TestConcurrentTimeBilling(t *testing.T) {
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	client := newClient(t, db)
 	for i := range 20 {
 		addTime(t, db, client, nil, day(i+1), 3600)
@@ -329,6 +334,7 @@ func TestConcurrentTimeBilling(t *testing.T) {
 
 func TestUpdateValidation(t *testing.T) {
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	client := newClient(t, db)
 	id := create(t, db, client, line("a", "1", 100))
 	other := create(t, db, client, line("b", "1", 100))
@@ -354,6 +360,7 @@ func TestUpdateValidation(t *testing.T) {
 
 func TestStatusRules(t *testing.T) {
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	client := newClient(t, db)
 	addTime(t, db, client, nil, day(1), 3600)
 
@@ -416,6 +423,7 @@ func TestStatusRules(t *testing.T) {
 
 func TestImportedIsReadOnly(t *testing.T) {
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	client := newClient(t, db)
 	insert := func(status, number string) uuid.UUID {
 		id := queryID(t, db, `INSERT INTO invoices (client_id, number, status, issued_on, due_on, total_cents, source, external_id)
@@ -448,6 +456,7 @@ func TestImportedIsReadOnly(t *testing.T) {
 
 func TestPayments(t *testing.T) {
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	client := newClient(t, db)
 	id := create(t, db, client, line("a", "1", 1000))
 	if err := invoicing.MarkSent(ctx, db, id, now); err != nil {
@@ -487,6 +496,7 @@ func TestPayments(t *testing.T) {
 
 func TestListAndDisplayStatus(t *testing.T) {
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	client, other := newClient(t, db), newClient(t, db)
 	make := func(c uuid.UUID, due dates.Date, paid int64, send bool) string {
 		id, err := invoicing.Create(ctx, db, now, invoicing.Input{ClientID: c, IssuedOn: day(1), DueOn: due,

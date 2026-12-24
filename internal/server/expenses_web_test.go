@@ -2,7 +2,6 @@ package server_test
 
 import (
 	"bytes"
-	"context"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -44,7 +43,7 @@ func TestExpensesAndMileageScreens(t *testing.T) {
 	app, d := newApp(t)
 	res, _ := do(t, app, "POST", "/login", opts{form: addUser(t, d)})
 	cookie := cookieFrom(res).Value
-	ctx := context.Background()
+	ctx := testOrg(t, d)
 
 	get := func(path string, status int, contains ...string) string {
 		t.Helper()

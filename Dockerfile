@@ -8,7 +8,7 @@ RUN go install github.com/a-h/templ/cmd/templ@v0.3.977
 
 COPY . .
 RUN templ generate
-RUN CGO_ENABLED=0 go build -trimpath -o /out/ ./cmd/api ./cmd/createuser
+RUN CGO_ENABLED=0 go build -trimpath -o /out/ ./cmd/api ./cmd/createuser ./cmd/createorg
 
 # The server image is used for its pg_dump. It must match the server's major
 # version (13): a newer pg_dump writes backups that pg_restore 13 cannot read.
@@ -17,6 +17,6 @@ RUN apk add --no-cache ca-certificates tzdata \
     && adduser -D -H appuser
 WORKDIR /app
 # Static files and migrations are embedded in the binaries.
-COPY --from=build /out/api /out/createuser ./
+COPY --from=build /out/api /out/createuser /out/createorg ./
 USER appuser
 ENTRYPOINT ["./api"]

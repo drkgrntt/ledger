@@ -12,6 +12,7 @@ import (
 
 	"ledger/internal/apperr"
 	"ledger/internal/dates"
+	"ledger/internal/orgctx"
 )
 
 // Frequencies a rule can repeat at.
@@ -89,14 +90,15 @@ func firstOnOrAfter(anchor dates.Date, frequency string, interval int, from date
 	}
 }
 
+// Joins name the org from both sides: the SQL lint counts one filter per table.
 const selectRule = `
 	SELECT r.id, r.vendor_id, COALESCE(v.name, ''), r.category_id, COALESCE(c.name, ''),
 	       r.client_id, COALESCE(cl.name, ''), r.amount_cents, r.tax_cents, r.note,
 	       r.frequency, r.interval_count, r.anchor_date, r.next_on, r.ends_on, r.active
 	FROM recurring_rules r
-	LEFT JOIN vendors v ON v.id = r.vendor_id
-	LEFT JOIN categories c ON c.id = r.category_id
-	LEFT JOIN clients cl ON cl.id = r.client_id`
+	LEFT JOIN vendors v ON v.id = r.vendor_id AND v.org_id = r.org_id AND r.org_id = v.org_id
+	LEFT JOIN categories c ON c.id = r.category_id AND c.org_id = r.org_id
+	LEFT JOIN clients cl ON cl.id = r.client_id AND cl.org_id = r.org_id`
 
 func scanRule(row interface{ Scan(...any) error }) (Rule, error) {
 	var r Rule
@@ -107,7 +109,11 @@ func scanRule(row interface{ Scan(...any) error }) (Rule, error) {
 
 // GetRule returns one rule.
 func GetRule(ctx context.Context, db *sql.DB, id uuid.UUID) (Rule, error) {
-	r, err := scanRule(db.QueryRowContext(ctx, selectRule+` WHERE r.id = $1`, id))
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return Rule{}, err
+	}
+	r, err := scanRule(db.QueryRowContext(ctx, selectRule+` WHERE r.id = $1 AND r.org_id = $2`, id, org))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Rule{}, apperr.ErrNotFound
 	}
@@ -119,8 +125,13 @@ func GetRule(ctx context.Context, db *sql.DB, id uuid.UUID) (Rule, error) {
 
 // Rules returns active rules first, soonest next.
 func Rules(ctx context.Context, db *sql.DB) ([]Rule, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := db.QueryContext(ctx, selectRule+`
-		ORDER BY r.active DESC, r.next_on, lower(v.name), r.id LIMIT $1`, maxRules)
+		WHERE r.org_id = $2
+		ORDER BY r.active DESC, r.next_on, lower(v.name), r.id LIMIT $1`, maxRules, org)
 	if err != nil {
 		return nil, fmt.Errorf("list recurring rules: %w", err)
 	}
@@ -159,20 +170,24 @@ func checkRule(ctx context.Context, db *sql.DB, in *RuleInput) error {
 // if that is in the past.
 func CreateRule(ctx context.Context, db *sql.DB, in RuleInput) (uuid.UUID, error) {
 	var id uuid.UUID
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return id, err
+	}
 	if err := checkRule(ctx, db, &in); err != nil {
 		return id, err
 	}
-	err := inTx(ctx, db, func(tx *sql.Tx) error {
+	err = inTx(ctx, db, func(tx *sql.Tx) error {
 		vendorID, err := findOrCreateVendor(ctx, tx, in.Vendor)
 		if err != nil {
 			return err
 		}
 		return tx.QueryRowContext(ctx, `
-			INSERT INTO recurring_rules (vendor_id, category_id, client_id, amount_cents, tax_cents, note,
+			INSERT INTO recurring_rules (org_id, vendor_id, category_id, client_id, amount_cents, tax_cents, note,
 			                             frequency, interval_count, anchor_date, next_on, ends_on)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10) RETURNING id`,
+			VALUES ($11, $1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10) RETURNING id`,
 			vendorID, in.CategoryID, nullID(in.ClientID), in.AmountCents, in.TaxCents, in.Note,
-			in.Frequency, in.Interval, in.Anchor, in.EndsOn).Scan(&id)
+			in.Frequency, in.Interval, in.Anchor, in.EndsOn, org).Scan(&id)
 	})
 	return id, err
 }
@@ -182,6 +197,10 @@ func CreateRule(ctx context.Context, db *sql.DB, in RuleInput) (uuid.UUID, error
 // instead when that is later than every charge made, or nothing was ever made,
 // so a mistyped start date can be corrected.
 func UpdateRule(ctx context.Context, db *sql.DB, id uuid.UUID, in RuleInput) error {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	if err := checkRule(ctx, db, &in); err != nil {
 		return err
 	}
@@ -191,7 +210,7 @@ func UpdateRule(ctx context.Context, db *sql.DB, id uuid.UUID, in RuleInput) err
 		var imported bool
 		err := tx.QueryRowContext(ctx, `
 			SELECT frequency, interval_count, anchor_date, next_on, source IS NOT NULL
-			FROM recurring_rules WHERE id = $1 FOR UPDATE`, id).
+			FROM recurring_rules WHERE id = $1 AND org_id = $2 FOR UPDATE`, id, org).
 			Scan(&old.Frequency, &old.Interval, &old.Anchor, &old.NextOn, &imported)
 		if errors.Is(err, sql.ErrNoRows) {
 			return apperr.ErrNotFound
@@ -204,7 +223,7 @@ func UpdateRule(ctx context.Context, db *sql.DB, id uuid.UUID, in RuleInput) err
 		if in.Frequency != old.Frequency || in.Interval != old.Interval || in.Anchor != old.Anchor {
 			var last dates.Date
 			if err := tx.QueryRowContext(ctx,
-				`SELECT max(occurs_on) FROM recurring_runs WHERE rule_id = $1`, id).Scan(&last); err != nil {
+				`SELECT max(occurs_on) FROM recurring_runs WHERE rule_id = $1 AND org_id = $2`, id, org).Scan(&last); err != nil {
 				return fmt.Errorf("last recurring run: %w", err)
 			}
 			from := old.NextOn
@@ -217,8 +236,8 @@ func UpdateRule(ctx context.Context, db *sql.DB, id uuid.UUID, in RuleInput) err
 			for {
 				var ran bool
 				err := tx.QueryRowContext(ctx,
-					`SELECT EXISTS (SELECT 1 FROM recurring_runs WHERE rule_id = $1 AND occurs_on = $2)`,
-					id, next).Scan(&ran)
+					`SELECT EXISTS (SELECT 1 FROM recurring_runs WHERE rule_id = $1 AND occurs_on = $2 AND org_id = $3)`,
+					id, next, org).Scan(&ran)
 				if err != nil {
 					return fmt.Errorf("check recurring runs: %w", err)
 				}
@@ -237,9 +256,9 @@ func UpdateRule(ctx context.Context, db *sql.DB, id uuid.UUID, in RuleInput) err
 			UPDATE recurring_rules
 			SET vendor_id = $2, category_id = $3, client_id = $4, amount_cents = $5, tax_cents = $6, note = $7,
 			    frequency = $8, interval_count = $9, anchor_date = $10, next_on = $11, ends_on = $12
-			WHERE id = $1`,
+			WHERE id = $1 AND org_id = $13`,
 			id, vendorID, in.CategoryID, nullID(in.ClientID), in.AmountCents, in.TaxCents, in.Note,
-			in.Frequency, in.Interval, in.Anchor, next, in.EndsOn)
+			in.Frequency, in.Interval, in.Anchor, next, in.EndsOn, org)
 		return err
 	})
 }
@@ -247,7 +266,11 @@ func UpdateRule(ctx context.Context, db *sql.DB, id uuid.UUID, in RuleInput) err
 // SetRuleActive pauses or resumes a rule. next_on is kept, so resuming also
 // generates the dates that passed while it was paused.
 func SetRuleActive(ctx context.Context, db *sql.DB, id uuid.UUID, active bool) error {
-	res, err := db.ExecContext(ctx, `UPDATE recurring_rules SET active = $2 WHERE id = $1`, id, active)
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
+	res, err := db.ExecContext(ctx, `UPDATE recurring_rules SET active = $2 WHERE id = $1 AND org_id = $3`, id, active, org)
 	if err := affected(res, err); err != nil {
 		return fmt.Errorf("set recurring rule active: %w", err)
 	}
@@ -256,7 +279,11 @@ func SetRuleActive(ctx context.Context, db *sql.DB, id uuid.UUID, active bool) e
 
 // DeleteRule removes a rule. The expenses it made stay.
 func DeleteRule(ctx context.Context, db *sql.DB, id uuid.UUID) error {
-	res, err := db.ExecContext(ctx, `DELETE FROM recurring_rules WHERE id = $1`, id)
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
+	res, err := db.ExecContext(ctx, `DELETE FROM recurring_rules WHERE id = $1 AND org_id = $2`, id, org)
 	if err := affected(res, err); err != nil {
 		return fmt.Errorf("delete recurring rule: %w", err)
 	}
@@ -299,10 +326,14 @@ func Generate(ctx context.Context, db *sql.DB, today dates.Date) (int, error) {
 }
 
 func dueRules(ctx context.Context, db *sql.DB, today dates.Date) ([]uuid.UUID, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT id FROM recurring_rules
-		WHERE active AND next_on <= $1 AND (ends_on IS NULL OR next_on <= ends_on)
-		ORDER BY next_on, id LIMIT $2`, today, maxRules)
+		WHERE org_id = $3 AND active AND next_on <= $1 AND (ends_on IS NULL OR next_on <= ends_on)
+		ORDER BY next_on, id LIMIT $2`, today, maxRules, org)
 	if err != nil {
 		return nil, fmt.Errorf("due recurring rules: %w", err)
 	}
@@ -321,12 +352,16 @@ func dueRules(ctx context.Context, db *sql.DB, today dates.Date) ([]uuid.UUID, e
 // generateOne handles a rule's next date in one transaction. made reports a new
 // expense; more that another date may be due.
 func generateOne(ctx context.Context, db *sql.DB, id uuid.UUID, today dates.Date) (made, more bool, err error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return false, false, err
+	}
 	err = inTx(ctx, db, func(tx *sql.Tx) error {
 		var r Rule
 		// Re-read under a lock: it may have been paused, edited or advanced.
 		err := tx.QueryRowContext(ctx, `
 			SELECT frequency, interval_count, anchor_date, next_on, ends_on, active
-			FROM recurring_rules WHERE id = $1 FOR UPDATE`, id).
+			FROM recurring_rules WHERE id = $1 AND org_id = $2 FOR UPDATE`, id, org).
 			Scan(&r.Frequency, &r.Interval, &r.Anchor, &r.NextOn, &r.EndsOn, &r.Active)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -341,8 +376,8 @@ func generateOne(ctx context.Context, db *sql.DB, id uuid.UUID, today dates.Date
 
 		var runID uuid.UUID
 		err = tx.QueryRowContext(ctx, `
-			INSERT INTO recurring_runs (rule_id, occurs_on) VALUES ($1, $2)
-			ON CONFLICT (rule_id, occurs_on) DO NOTHING RETURNING id`, id, on).Scan(&runID)
+			INSERT INTO recurring_runs (org_id, rule_id, occurs_on) VALUES ($3, $1, $2)
+			ON CONFLICT (org_id, rule_id, occurs_on) DO NOTHING RETURNING id`, id, on, org).Scan(&runID)
 		switch {
 		case errors.Is(err, sql.ErrNoRows): // already generated
 		case err != nil:
@@ -350,22 +385,22 @@ func generateOne(ctx context.Context, db *sql.DB, id uuid.UUID, today dates.Date
 		default:
 			_, err = tx.ExecContext(ctx, `
 				WITH made AS (
-					INSERT INTO expenses (spent_on, vendor_id, category_id, client_id, amount_cents,
+					INSERT INTO expenses (org_id, spent_on, vendor_id, category_id, client_id, amount_cents,
 					                      tax_cents, note, recurring_rule_id)
-					SELECT $3, vendor_id, category_id, client_id, amount_cents, tax_cents, note, id
-					FROM recurring_rules WHERE id = $1
+					SELECT org_id, $3, vendor_id, category_id, client_id, amount_cents, tax_cents, note, id
+					FROM recurring_rules WHERE id = $1 AND org_id = $4
 					RETURNING id
 				)
-				UPDATE recurring_runs SET expense_id = made.id FROM made WHERE recurring_runs.id = $2`,
-				id, runID, on)
+				UPDATE recurring_runs SET expense_id = made.id FROM made WHERE recurring_runs.id = $2 AND recurring_runs.org_id = $4`,
+				id, runID, on, org)
 			if err != nil {
 				return err
 			}
 			made = true
 		}
 		more = true
-		_, err = tx.ExecContext(ctx, `UPDATE recurring_rules SET next_on = $2 WHERE id = $1`,
-			id, firstOnOrAfter(r.Anchor, r.Frequency, r.Interval, on.AddDays(1)))
+		_, err = tx.ExecContext(ctx, `UPDATE recurring_rules SET next_on = $2 WHERE id = $1 AND org_id = $3`,
+			id, firstOnOrAfter(r.Anchor, r.Frequency, r.Interval, on.AddDays(1)), org)
 		return err
 	})
 	if err != nil {

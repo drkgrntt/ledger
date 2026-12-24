@@ -10,13 +10,18 @@ import (
 	"github.com/google/uuid"
 
 	"ledger/internal/auth"
+	"ledger/internal/orgctx"
 	"ledger/internal/server/deps"
 )
 
 // CookieName holds the session token.
 const CookieName = "ledger_session"
 
-const localUserID = "userID"
+const (
+	localUserID  = "userID"
+	localOrgID   = "orgID"
+	localSession = "sessionID"
+)
 
 // public is every path reachable without a session. RequireAuth runs for all
 // routes, so a new route is protected unless it is added here.
@@ -46,7 +51,20 @@ func RequireAuth(d deps.Deps) fiber.Handler {
 				SetSessionCookie(c, fresh, d.SecureCookies)
 			}
 		}
+		orgs, err := d.Auth.OrgsOf(c.UserContext(), session.UserID)
+		if err != nil {
+			return err
+		}
+		choices := make([]orgctx.Choice, len(orgs))
+		for i, o := range orgs {
+			choices[i] = orgctx.Choice{ID: o.ID, Name: o.Name, Role: o.Role, Current: o.ID == session.OrgID}
+		}
+		// The org comes from the session row, never from the request.
+		ctx := orgctx.WithUser(orgctx.WithChoices(orgctx.With(c.UserContext(), session.OrgID), choices), session.UserID)
+		c.SetUserContext(ctx)
 		c.Locals(localUserID, session.UserID)
+		c.Locals(localOrgID, session.OrgID)
+		c.Locals(localSession, session.ID)
 		return c.Next()
 	}
 }
@@ -54,6 +72,34 @@ func RequireAuth(d deps.Deps) fiber.Handler {
 // UserID is the signed-in user.
 func UserID(c *fiber.Ctx) uuid.UUID {
 	id, _ := c.Locals(localUserID).(uuid.UUID)
+	return id
+}
+
+// RequireOwner refuses anyone who is not an owner of the org they are working
+// in. It reads the role from the database on each request, not from a cookie
+// or the context, so a demoted owner loses access at once.
+func RequireOwner(d deps.Deps) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		role, err := d.Auth.RoleIn(c.UserContext(), UserID(c), OrgID(c))
+		if errors.Is(err, auth.ErrNotMember) || (err == nil && role != auth.RoleOwner) {
+			return fiber.NewError(fiber.StatusForbidden, "Only an owner of this org can do that.")
+		}
+		if err != nil {
+			return err
+		}
+		return c.Next()
+	}
+}
+
+// OrgID is the org the signed-in user is working in.
+func OrgID(c *fiber.Ctx) uuid.UUID {
+	id, _ := c.Locals(localOrgID).(uuid.UUID)
+	return id
+}
+
+// SessionID is the signed-in session's row.
+func SessionID(c *fiber.Ctx) uuid.UUID {
+	id, _ := c.Locals(localSession).(uuid.UUID)
 	return id
 }
 

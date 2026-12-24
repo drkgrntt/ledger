@@ -1,7 +1,6 @@
 package apitokens_test
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -15,7 +14,8 @@ import (
 )
 
 func TestTokens(t *testing.T) {
-	db, ctx := testutil.NewDB(t), context.Background()
+	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	for _, name := range []string{"", "  ", strings.Repeat("x", 101), "a\x00"} {
 		if _, err := apitokens.Create(ctx, db, name, false); err == nil {
 			t.Errorf("name %q accepted", name)

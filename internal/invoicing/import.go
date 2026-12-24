@@ -15,6 +15,7 @@ import (
 	"ledger/internal/apperr"
 	"ledger/internal/dates"
 	"ledger/internal/importer"
+	"ledger/internal/orgctx"
 )
 
 // ImportLine is one line of an invoice from another system. Amounts are kept as
@@ -112,9 +113,13 @@ func ImportInvoice(ctx context.Context, db importer.DBTX, in ImportInput, source
 	if source == "" || externalID == "" {
 		return uuid.Nil, 0, apperr.Invalid("An imported invoice needs a source and an id.")
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return uuid.Nil, 0, err
+	}
 	var clientID uuid.UUID
-	err = db.QueryRowContext(ctx, `SELECT id FROM clients WHERE source = $1 AND external_id = $2`,
-		source, in.ClientExternalID).Scan(&clientID)
+	err = db.QueryRowContext(ctx, `SELECT id FROM clients WHERE org_id = $3 AND source = $1 AND external_id = $2`,
+		source, in.ClientExternalID, org).Scan(&clientID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return uuid.Nil, 0, fmt.Errorf("invoice %s: its client %q was not imported", externalID, in.ClientExternalID)
 	}
@@ -123,9 +128,9 @@ func ImportInvoice(ctx context.Context, db importer.DBTX, in ImportInput, source
 	}
 	id, out, err := importer.Upsert(ctx, db, "invoices", source, externalID, `
 		INSERT INTO invoices (client_id, number, status, issued_on, due_on, subtotal_cents, tax_cents, total_cents,
-		                      notes, sent_at, source, external_id, source_data)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb)
-		ON CONFLICT (source, external_id) DO UPDATE
+		                      notes, sent_at, source, external_id, source_data, org_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14)
+		ON CONFLICT (org_id, source, external_id) DO UPDATE
 		SET client_id = excluded.client_id, number = excluded.number, status = excluded.status,
 		    issued_on = excluded.issued_on, due_on = excluded.due_on, subtotal_cents = excluded.subtotal_cents,
 		    tax_cents = excluded.tax_cents, total_cents = excluded.total_cents, notes = excluded.notes,
@@ -138,7 +143,7 @@ func ImportInvoice(ctx context.Context, db importer.DBTX, in ImportInput, source
 		       excluded.notes, excluded.sent_at, excluded.source_data)
 		RETURNING id, (xmax = 0)`,
 		clientID, in.Number, in.Status, in.IssuedOn, in.DueOn, in.SubtotalCents, in.TaxCents, in.TotalCents,
-		in.Notes, in.SentAt, source, externalID, importer.JSON(raw))
+		in.Notes, in.SentAt, source, externalID, importer.JSON(raw), org)
 	if err != nil {
 		return uuid.Nil, 0, fmt.Errorf("import invoice: %w", err)
 	}
@@ -147,10 +152,10 @@ func ImportInvoice(ctx context.Context, db importer.DBTX, in ImportInput, source
 			UPDATE invoice_lines
 			SET description = $3, quantity = $4::numeric, unit_cents = $5, amount_cents = $6,
 			    tax_name = $7, tax_rate = $8::numeric
-			WHERE invoice_id = $1 AND position = $2
+			WHERE org_id = $9 AND invoice_id = $1 AND position = $2
 			  AND (description, quantity, unit_cents, amount_cents, tax_name, tax_rate)
 			      IS DISTINCT FROM ($3, $4::numeric, $5::bigint, $6::bigint, $7, $8::numeric)`,
-			id, pos, l.Description, l.Quantity, l.UnitCents, l.AmountCents, l.TaxName, l.TaxRate)
+			id, pos, l.Description, l.Quantity, l.UnitCents, l.AmountCents, l.TaxName, l.TaxRate, org)
 		if err != nil {
 			return uuid.Nil, 0, fmt.Errorf("import invoice line: %w", err)
 		}
@@ -159,10 +164,10 @@ func ImportInvoice(ctx context.Context, db importer.DBTX, in ImportInput, source
 			continue
 		}
 		res, err = db.ExecContext(ctx, `
-			INSERT INTO invoice_lines (invoice_id, position, description, quantity, unit_cents, amount_cents, tax_name, tax_rate)
-			SELECT $1, $2, $3, $4::numeric, $5, $6, $7, $8::numeric
-			WHERE NOT EXISTS (SELECT 1 FROM invoice_lines WHERE invoice_id = $1 AND position = $2)`,
-			id, pos, l.Description, l.Quantity, l.UnitCents, l.AmountCents, l.TaxName, l.TaxRate)
+			INSERT INTO invoice_lines (org_id, invoice_id, position, description, quantity, unit_cents, amount_cents, tax_name, tax_rate)
+			SELECT $9, $1, $2, $3, $4::numeric, $5, $6, $7, $8::numeric
+			WHERE NOT EXISTS (SELECT 1 FROM invoice_lines WHERE invoice_id = $1 AND position = $2 AND org_id = $9)`,
+			id, pos, l.Description, l.Quantity, l.UnitCents, l.AmountCents, l.TaxName, l.TaxRate, org)
 		if err != nil {
 			return uuid.Nil, 0, fmt.Errorf("import invoice line: %w", err)
 		}
@@ -170,7 +175,7 @@ func ImportInvoice(ctx context.Context, db importer.DBTX, in ImportInput, source
 			out = importer.Worse(out, importer.Updated)
 		}
 	}
-	res, err := db.ExecContext(ctx, `DELETE FROM invoice_lines WHERE invoice_id = $1 AND position >= $2`, id, len(in.Lines))
+	res, err := db.ExecContext(ctx, `DELETE FROM invoice_lines WHERE invoice_id = $1 AND position >= $2 AND org_id = $3`, id, len(in.Lines), org)
 	if err != nil {
 		return uuid.Nil, 0, fmt.Errorf("remove stale invoice lines: %w", err)
 	}
@@ -200,9 +205,13 @@ func ImportPayment(ctx context.Context, db importer.DBTX, in PaymentImport, sour
 	case source == "" || externalID == "":
 		return uuid.Nil, 0, apperr.Invalid("An imported payment needs a source and an id.")
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return uuid.Nil, 0, err
+	}
 	var invoiceID uuid.UUID
-	err := db.QueryRowContext(ctx, `SELECT id FROM invoices WHERE source = $1 AND external_id = $2`,
-		source, in.InvoiceExternalID).Scan(&invoiceID)
+	err = db.QueryRowContext(ctx, `SELECT id FROM invoices WHERE org_id = $3 AND source = $1 AND external_id = $2`,
+		source, in.InvoiceExternalID, org).Scan(&invoiceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return uuid.Nil, 0, fmt.Errorf("payment %s: its invoice %q was not imported", externalID, in.InvoiceExternalID)
 	}
@@ -210,9 +219,9 @@ func ImportPayment(ctx context.Context, db importer.DBTX, in PaymentImport, sour
 		return uuid.Nil, 0, fmt.Errorf("find invoice: %w", err)
 	}
 	id, out, err := importer.Upsert(ctx, db, "payments", source, externalID, `
-		INSERT INTO payments (invoice_id, amount_cents, paid_on, method, note, source, external_id, source_data)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
-		ON CONFLICT (source, external_id) DO UPDATE
+		INSERT INTO payments (invoice_id, amount_cents, paid_on, method, note, source, external_id, source_data, org_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
+		ON CONFLICT (org_id, source, external_id) DO UPDATE
 		SET invoice_id = excluded.invoice_id, amount_cents = excluded.amount_cents, paid_on = excluded.paid_on,
 		    method = excluded.method, note = excluded.note, source_data = excluded.source_data
 		WHERE (payments.invoice_id, payments.amount_cents, payments.paid_on, payments.method, payments.note,
@@ -220,7 +229,7 @@ func ImportPayment(ctx context.Context, db importer.DBTX, in PaymentImport, sour
 		      IS DISTINCT FROM (excluded.invoice_id, excluded.amount_cents, excluded.paid_on, excluded.method,
 		       excluded.note, excluded.source_data)
 		RETURNING id, (xmax = 0)`,
-		invoiceID, in.AmountCents, in.PaidOn, in.Method, in.Note, source, externalID, importer.JSON(raw))
+		invoiceID, in.AmountCents, in.PaidOn, in.Method, in.Note, source, externalID, importer.JSON(raw), org)
 	if err != nil {
 		return uuid.Nil, 0, fmt.Errorf("import payment: %w", err)
 	}
@@ -234,7 +243,11 @@ func RaiseNextNumber(ctx context.Context, db importer.DBTX, next int64) (bool, e
 	if next < 1 {
 		return false, nil
 	}
-	res, err := db.ExecContext(ctx, `UPDATE business_settings SET next_invoice_number = $1 WHERE next_invoice_number < $1`, next)
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return false, err
+	}
+	res, err := db.ExecContext(ctx, `UPDATE business_settings SET next_invoice_number = $1 WHERE org_id = $2 AND next_invoice_number < $1`, next, org)
 	if err != nil {
 		return false, fmt.Errorf("raise next invoice number: %w", err)
 	}

@@ -11,8 +11,12 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/google/uuid"
+
+	"ledger/internal/auth"
 	"ledger/internal/database"
 	"ledger/internal/importer/freshbooks"
+	"ledger/internal/orgctx"
 	"ledger/internal/settings"
 )
 
@@ -32,11 +36,31 @@ func openDB(ctx context.Context, out io.Writer, mode string) (*sql.DB, error) {
 	return database.Open(ctx, cfg.DSN())
 }
 
+// orgFlag registers -org, required: an import always goes into one org.
+func orgFlag(flags *flag.FlagSet) *string {
+	return flags.String("org", "", "id of the org to import into (required; createorg prints it)")
+}
+
+// inOrg checks the org exists and returns ctx working inside it. Time entries
+// need a person, so they go to the org's oldest owner.
+func inOrg(ctx context.Context, db *sql.DB, id string) (context.Context, error) {
+	org, err := uuid.Parse(id)
+	if err != nil {
+		return nil, errors.New("-org must be an org id")
+	}
+	owner, err := auth.New(db).OldestOwner(ctx, org)
+	if err != nil {
+		return nil, fmt.Errorf("org %s: %w", org, err)
+	}
+	return orgctx.WithUser(orgctx.With(ctx, org), owner), nil
+}
+
 func runImport(ctx context.Context, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("run", flag.ContinueOnError)
 	dir := flags.String("dir", rawDir, "where fetch saved the raw records")
 	apply := flags.Bool("apply", false, "write to the database (default is a dry run)")
 	prod := flags.Bool("i-know-this-is-production", false, "needed with --apply when APP_ENV=production")
+	org := orgFlag(flags)
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -56,6 +80,10 @@ func runImport(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	defer db.Close()
+	ctx, err = inOrg(ctx, db, *org)
+	if err != nil {
+		return err
+	}
 	rep, err := freshbooks.Run(ctx, db, raw, *apply)
 	if err != nil {
 		return fmt.Errorf("%s failed, nothing was written: %w", mode, err)
@@ -67,6 +95,7 @@ func runImport(ctx context.Context, args []string, out io.Writer) error {
 func runReconcile(ctx context.Context, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("reconcile", flag.ContinueOnError)
 	dir := flags.String("dir", rawDir, "where fetch saved the raw records")
+	org := orgFlag(flags)
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -79,6 +108,10 @@ func runReconcile(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	defer db.Close()
+	ctx, err = inOrg(ctx, db, *org)
+	if err != nil {
+		return err
+	}
 	rec, err := freshbooks.Reconcile(ctx, db, raw)
 	if err != nil {
 		return err
@@ -95,6 +128,7 @@ func runMileage(ctx context.Context, args []string, out io.Writer) error {
 	dir := flags.String("dir", "tmp/freshbooks-exports", "where the Mileage Tracking Report CSVs are")
 	apply := flags.Bool("apply", false, "write to the database (default is a dry run)")
 	prod := flags.Bool("i-know-this-is-production", false, "needed with --apply when APP_ENV=production")
+	org := orgFlag(flags)
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -114,6 +148,10 @@ func runMileage(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	defer db.Close()
+	ctx, err = inOrg(ctx, db, *org)
+	if err != nil {
+		return err
+	}
 	cfg, err := settings.New(db).Get(ctx)
 	if err != nil {
 		return err

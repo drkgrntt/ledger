@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-co-op/gocron/v2"
 
+	"ledger/internal/auth"
 	"ledger/internal/server/deps"
 	"ledger/internal/testutil"
 )
@@ -16,15 +17,19 @@ import (
 func TestStartPrunesSessions(t *testing.T) {
 	d := deps.New(testutil.NewDB(t), false)
 	ctx := context.Background()
-	if err := d.Auth.UpsertUser(ctx, "a@b.co", "password123"); err != nil {
-		t.Fatal(err)
-	}
-	id, err := d.Auth.Authenticate(ctx, "a@b.co", "password123")
+	id, err := d.Auth.CreateUser(ctx, "a@b.co", "password123")
 	if err != nil {
 		t.Fatal(err)
 	}
+	org, err := d.Auth.CreateOrg(ctx, "Test Org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Auth.AddMember(ctx, id, org, auth.RoleOwner); err != nil {
+		t.Fatal(err)
+	}
 	for _, at := range []time.Time{time.Now().AddDate(0, -3, 0), time.Now()} {
-		if _, err := d.Auth.CreateSession(ctx, id, at); err != nil {
+		if _, err := d.Auth.CreateSession(ctx, id, org, at); err != nil {
 			t.Fatal(err)
 		}
 	}

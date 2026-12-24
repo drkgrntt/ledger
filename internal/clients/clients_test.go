@@ -1,7 +1,6 @@
 package clients_test
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -13,7 +12,8 @@ import (
 )
 
 func TestReads(t *testing.T) {
-	ctx, db := context.Background(), testutil.NewDB(t)
+	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	if _, err := db.ExecContext(ctx,
 		`INSERT INTO clients (name, archived_at) VALUES ('beta', NULL), ('Alpha', NULL), ('Gone', now())`); err != nil {
 		t.Fatal(err)

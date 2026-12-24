@@ -31,8 +31,15 @@ for _ in $(seq 30); do
 done
 curl -fs -o /dev/null "http://127.0.0.1:$port/health" || { docker compose logs --tail 40 web; exit 1; }
 
-echo "== Account (choose a password)"
-docker compose run --rm --entrypoint ./createuser web -email "$email"
+echo "== Org and account"
+if [ -z "$(as_postgres psql -d ledger -tAc "SELECT 1 FROM users LIMIT 1")" ]; then
+  # createorg prints the new org's id and nothing else on stdout.
+  org="$(docker compose run --rm -T --entrypoint ./createorg web -name "Personal")"
+  echo "Choose a password for $email"
+  docker compose run --rm --entrypoint ./createuser web -email "$email" -org "$org" -role owner
+else
+  echo "An account exists. To add people: createorg, then createuser -org <id> (see README)."
+fi
 
 echo "== nginx and TLS"
 # Once certbot has edited the site file, leave it alone.

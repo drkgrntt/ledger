@@ -1,7 +1,6 @@
 package mileage_test
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"strings"
@@ -14,8 +13,6 @@ import (
 	. "ledger/internal/mileage"
 	"ledger/internal/testutil"
 )
-
-var ctx = context.Background()
 
 func day(s string) dates.Date {
 	d, err := dates.Parse(s)
@@ -34,7 +31,7 @@ func wantInvalid(t *testing.T, name string, err error) {
 
 func trip(t *testing.T, db *sql.DB, on, miles string) uuid.UUID {
 	t.Helper()
-	id, err := Create(ctx, db, TripInput{DrivenOn: day(on), Miles: miles})
+	id, err := Create(testutil.ContextOf(t, db), db, TripInput{DrivenOn: day(on), Miles: miles})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +40,7 @@ func trip(t *testing.T, db *sql.DB, on, miles string) uuid.UUID {
 
 func rate(t *testing.T, db *sql.DB, from, cents string) uuid.UUID {
 	t.Helper()
-	id, err := CreateRate(ctx, db, RateInput{EffectiveFrom: day(from), CentsPerMile: cents})
+	id, err := CreateRate(testutil.ContextOf(t, db), db, RateInput{EffectiveFrom: day(from), CentsPerMile: cents})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,6 +50,7 @@ func rate(t *testing.T, db *sql.DB, from, cents string) uuid.UUID {
 func TestTrips(t *testing.T) {
 	t.Parallel()
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	for _, miles := range []string{"", "0", "0.00", "-1", "1.234", "1e3", "abc", "1,000", "1000000", "NaN"} {
 		_, err := Create(ctx, db, TripInput{DrivenOn: day("2026-01-01"), Miles: miles})
 		wantInvalid(t, "miles "+miles, err)
@@ -103,6 +101,7 @@ func TestTrips(t *testing.T) {
 func TestRates(t *testing.T) {
 	t.Parallel()
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	if r, err := Rates(ctx, db); err != nil || len(r) != 0 {
 		t.Fatalf("no rate may be seeded: %v %v", r, err)
 	}
@@ -137,6 +136,7 @@ func TestRates(t *testing.T) {
 func TestDeduct(t *testing.T) {
 	t.Parallel()
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	deduct := func() Deduction {
 		t.Helper()
 		d, err := Deduct(ctx, db, day("2026-01-01"), day("2026-12-31"))

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"ledger/internal/apperr"
+	"ledger/internal/orgctx"
 )
 
 // Client is someone who gets billed.
@@ -37,7 +38,11 @@ func scan(row interface{ Scan(...any) error }) (Client, error) {
 
 // Get returns one client, archived or not.
 func Get(ctx context.Context, db *sql.DB, id uuid.UUID) (Client, error) {
-	c, err := scan(db.QueryRowContext(ctx, `SELECT `+columns+` FROM clients WHERE id = $1`, id))
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return Client{}, err
+	}
+	c, err := scan(db.QueryRowContext(ctx, `SELECT `+columns+` FROM clients WHERE id = $1 AND org_id = $2`, id, org))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Client{}, apperr.ErrNotFound
 	}
@@ -49,11 +54,15 @@ func Get(ctx context.Context, db *sql.DB, id uuid.UUID) (Client, error) {
 
 // List returns clients by name.
 func List(ctx context.Context, db *sql.DB, includeArchived bool) ([]Client, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT `+columns+` FROM clients
-		WHERE $1 OR archived_at IS NULL
+		WHERE org_id = $3 AND ($1 OR archived_at IS NULL)
 		ORDER BY lower(name), id
-		LIMIT $2`, includeArchived, maxList)
+		LIMIT $2`, includeArchived, maxList, org)
 	if err != nil {
 		return nil, fmt.Errorf("list clients: %w", err)
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"ledger/internal/apperr"
+	"ledger/internal/orgctx"
 )
 
 // MaxReceiptBytes is the largest receipt accepted.
@@ -62,12 +63,17 @@ func AddReceipt(ctx context.Context, db *sql.DB, in ReceiptInput) (uuid.UUID, er
 	if receiptTypes[contentType] == nil {
 		return id, apperr.Invalid("Receipts must be a JPEG, PNG, WEBP, GIF or PDF file.")
 	}
-	// The SELECT makes a missing expense insert nothing.
-	err := db.QueryRowContext(ctx, `
-		INSERT INTO receipts (expense_id, filename, content_type, bytes)
-		SELECT id, $2, $3, $4 FROM expenses WHERE id = $1
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return id, err
+	}
+	// The SELECT makes a missing expense, or another org's, insert nothing, and
+	// gives the receipt its expense's org.
+	err = db.QueryRowContext(ctx, `
+		INSERT INTO receipts (org_id, expense_id, filename, content_type, bytes)
+		SELECT org_id, id, $2, $3, $4 FROM expenses WHERE id = $1 AND org_id = $5
 		RETURNING id`,
-		in.ExpenseID, SafeFilename(in.Filename, contentType), contentType, in.Data).Scan(&id)
+		in.ExpenseID, SafeFilename(in.Filename, contentType), contentType, in.Data, org).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return id, apperr.ErrNotFound
 	}
@@ -79,9 +85,13 @@ func AddReceipt(ctx context.Context, db *sql.DB, in ReceiptInput) (uuid.UUID, er
 
 // Receipts describes an expense's files without loading them.
 func Receipts(ctx context.Context, db *sql.DB, expenseID uuid.UUID) ([]Receipt, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT id, expense_id, filename, content_type, octet_length(bytes)
-		FROM receipts WHERE expense_id = $1 ORDER BY created_at, id LIMIT $2`, expenseID, maxReceipts)
+		FROM receipts WHERE org_id = $3 AND expense_id = $1 ORDER BY created_at, id LIMIT $2`, expenseID, maxReceipts, org)
 	if err != nil {
 		return nil, fmt.Errorf("list receipts: %w", err)
 	}
@@ -99,9 +109,13 @@ func Receipts(ctx context.Context, db *sql.DB, expenseID uuid.UUID) ([]Receipt, 
 
 // GetReceipt loads one file of one expense.
 func GetReceipt(ctx context.Context, db *sql.DB, expenseID, id uuid.UUID) (Receipt, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return Receipt{}, err
+	}
 	r := Receipt{ID: id, ExpenseID: expenseID}
-	err := db.QueryRowContext(ctx,
-		`SELECT filename, content_type, bytes FROM receipts WHERE id = $1 AND expense_id = $2`, id, expenseID).
+	err = db.QueryRowContext(ctx,
+		`SELECT filename, content_type, bytes FROM receipts WHERE id = $1 AND expense_id = $2 AND org_id = $3`, id, expenseID, org).
 		Scan(&r.Filename, &r.ContentType, &r.Data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Receipt{}, apperr.ErrNotFound
@@ -115,7 +129,11 @@ func GetReceipt(ctx context.Context, db *sql.DB, expenseID, id uuid.UUID) (Recei
 
 // DeleteReceipt removes one file of one expense.
 func DeleteReceipt(ctx context.Context, db *sql.DB, expenseID, id uuid.UUID) error {
-	res, err := db.ExecContext(ctx, `DELETE FROM receipts WHERE id = $1 AND expense_id = $2`, id, expenseID)
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
+	res, err := db.ExecContext(ctx, `DELETE FROM receipts WHERE id = $1 AND expense_id = $2 AND org_id = $3`, id, expenseID, org)
 	if err := affected(res, err); err != nil {
 		return fmt.Errorf("delete receipt: %w", err)
 	}

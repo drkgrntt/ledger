@@ -14,6 +14,7 @@ import (
 
 	"ledger/internal/apperr"
 	"ledger/internal/dates"
+	"ledger/internal/orgctx"
 )
 
 // Entry is one block of work.
@@ -63,10 +64,11 @@ var (
 
 const rateSQL = `COALESCE(p.rate_cents, c.default_rate_cents)`
 
+// Joins name the org from both sides: the SQL lint counts one filter per table.
 const from = `
 	FROM time_entries t
-	JOIN clients c ON c.id = t.client_id
-	LEFT JOIN projects p ON p.id = t.project_id `
+	JOIN clients c ON c.id = t.client_id AND c.org_id = t.org_id
+	LEFT JOIN projects p ON p.id = t.project_id AND p.org_id = t.org_id AND t.org_id = p.org_id `
 
 const entrySelect = `
 	SELECT t.id, t.client_id, c.name, t.project_id, COALESCE(p.name, ''), t.work_date,
@@ -83,7 +85,11 @@ func scanEntry(row interface{ Scan(...any) error }) (Entry, error) {
 
 // Get returns one entry.
 func Get(ctx context.Context, db *sql.DB, id uuid.UUID) (Entry, error) {
-	e, err := scanEntry(db.QueryRowContext(ctx, entrySelect+`WHERE t.id = $1`, id))
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return Entry{}, err
+	}
+	e, err := scanEntry(db.QueryRowContext(ctx, entrySelect+`WHERE t.id = $1 AND t.org_id = $2`, id, org))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Entry{}, apperr.ErrNotFound
 	}
@@ -118,8 +124,12 @@ func checkRefs(ctx context.Context, db queryer, clientID, projectID uuid.UUID, o
 	if clientID == uuid.Nil {
 		return apperr.Invalid("Choose a client.")
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	var archived bool
-	err := db.QueryRowContext(ctx, `SELECT archived_at IS NOT NULL FROM clients WHERE id = $1`, clientID).Scan(&archived)
+	err = db.QueryRowContext(ctx, `SELECT archived_at IS NOT NULL FROM clients WHERE id = $1 AND org_id = $2`, clientID, org).Scan(&archived)
 	if errors.Is(err, sql.ErrNoRows) {
 		return apperr.ErrNotFound
 	}
@@ -133,7 +143,7 @@ func checkRefs(ctx context.Context, db queryer, clientID, projectID uuid.UUID, o
 		return nil
 	}
 	var owner uuid.UUID
-	err = db.QueryRowContext(ctx, `SELECT client_id, archived_at IS NOT NULL FROM projects WHERE id = $1`, projectID).
+	err = db.QueryRowContext(ctx, `SELECT client_id, archived_at IS NOT NULL FROM projects WHERE id = $1 AND org_id = $2`, projectID, org).
 		Scan(&owner, &archived)
 	if errors.Is(err, sql.ErrNoRows) {
 		return apperr.ErrNotFound
@@ -171,11 +181,19 @@ func Create(ctx context.Context, db *sql.DB, in EntryInput) (uuid.UUID, error) {
 	if err := checkRefs(ctx, db, in.ClientID, in.ProjectID, Entry{}); err != nil {
 		return uuid.Nil, err
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	user, err := orgctx.UserFrom(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
 	var id uuid.UUID
 	err = db.QueryRowContext(ctx, `
-		INSERT INTO time_entries (client_id, project_id, work_date, duration_seconds, note, billable)
-		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-		in.ClientID, nullable(in.ProjectID), in.WorkDate, in.DurationSeconds, in.Note, in.Billable).Scan(&id)
+		INSERT INTO time_entries (org_id, user_id, client_id, project_id, work_date, duration_seconds, note, billable)
+		VALUES ($7, $8, $1, $2, $3, $4, $5, $6) RETURNING id`,
+		in.ClientID, nullable(in.ProjectID), in.WorkDate, in.DurationSeconds, in.Note, in.Billable, org, user).Scan(&id)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("create time entry: %w", err)
 	}
@@ -198,19 +216,27 @@ func Update(ctx context.Context, db *sql.DB, id uuid.UUID, in EntryInput) error 
 	if err := checkRefs(ctx, db, in.ClientID, in.ProjectID, old); err != nil {
 		return err
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	// The WHERE clause, not the check above, is what holds against an invoice
 	// being created at the same moment.
 	return changeOne(ctx, db, id, `
 		UPDATE time_entries
 		SET client_id = $2, project_id = $3, work_date = $4, duration_seconds = $5, note = $6, billable = $7
-		WHERE id = $1 AND invoice_line_id IS NULL AND started_at IS NULL`,
-		id, in.ClientID, nullable(in.ProjectID), in.WorkDate, in.DurationSeconds, in.Note, in.Billable)
+		WHERE id = $1 AND org_id = $8 AND invoice_line_id IS NULL AND started_at IS NULL`,
+		id, in.ClientID, nullable(in.ProjectID), in.WorkDate, in.DurationSeconds, in.Note, in.Billable, org)
 }
 
 // Delete removes a stopped, uninvoiced entry.
 func Delete(ctx context.Context, db *sql.DB, id uuid.UUID) error {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	return changeOne(ctx, db, id,
-		`DELETE FROM time_entries WHERE id = $1 AND invoice_line_id IS NULL AND started_at IS NULL`, id)
+		`DELETE FROM time_entries WHERE id = $1 AND org_id = $2 AND invoice_line_id IS NULL AND started_at IS NULL`, id, org)
 }
 
 func editable(e Entry) error {
@@ -266,18 +292,23 @@ func (f Filter) check() error {
 	return nil
 }
 
-const filterWhere = `WHERE t.work_date BETWEEN $1 AND $2 AND ($3::uuid IS NULL OR t.client_id = $3) `
+// filterWhere is $1..$3; callers add $4 as the org.
+const filterWhere = `WHERE t.org_id = $4 AND t.work_date BETWEEN $1 AND $2 AND ($3::uuid IS NULL OR t.client_id = $3) `
 
 // List returns one page of entries, newest first, and whether more follow.
 func List(ctx context.Context, db *sql.DB, f Filter) ([]Entry, bool, error) {
 	if err := f.check(); err != nil {
 		return nil, false, err
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return nil, false, err
+	}
 	page := min(max(f.Page, 1), 1_000_000)
 	rows, err := db.QueryContext(ctx, entrySelect+filterWhere+`
 		ORDER BY t.work_date DESC, t.created_at DESC, t.id
-		LIMIT $4 OFFSET $5`,
-		f.From, f.To, nullable(f.ClientID), PageSize+1, (page-1)*PageSize)
+		LIMIT $5 OFFSET $6`,
+		f.From, f.To, nullable(f.ClientID), org, PageSize+1, (page-1)*PageSize)
 	if err != nil {
 		return nil, false, fmt.Errorf("list time entries: %w", err)
 	}
@@ -312,13 +343,17 @@ func Sum(ctx context.Context, db *sql.DB, f Filter) (Totals, error) {
 	if err := f.check(); err != nil {
 		return t, err
 	}
-	err := db.QueryRowContext(ctx, `
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return t, err
+	}
+	err = db.QueryRowContext(ctx, `
 		SELECT COALESCE(SUM(t.duration_seconds) FILTER (WHERE t.started_at IS NULL), 0),
 		       COALESCE(SUM(t.duration_seconds) FILTER (WHERE t.started_at IS NULL AND t.billable), 0),
 		       COALESCE(SUM(ROUND(t.duration_seconds::numeric * `+rateSQL+` / 3600))
 		                FILTER (WHERE t.started_at IS NULL AND t.billable AND t.invoice_line_id IS NULL), 0)::bigint
 		`+from+filterWhere,
-		f.From, f.To, nullable(f.ClientID)).Scan(&t.Seconds, &t.BillableSeconds, &t.UnbilledCents)
+		f.From, f.To, nullable(f.ClientID), org).Scan(&t.Seconds, &t.BillableSeconds, &t.UnbilledCents)
 	if err != nil {
 		return Totals{}, fmt.Errorf("sum time entries: %w", err)
 	}

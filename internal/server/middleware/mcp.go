@@ -30,9 +30,9 @@ func NewFailureLimiter(max int, window time.Duration, now func() time.Time) *Fai
 func (f *FailureLimiter) Blocked(c *fiber.Ctx) bool {
 	f.l.mu.Lock()
 	defer f.l.mu.Unlock()
-	h := f.l.hits[clientKey(c)]
+	h := f.l.hits[ClientKey(c)]
 	return h != nil && f.now().Sub(h.start) < f.l.window && h.count >= f.l.max
 }
 
 // Fail counts one failure.
-func (f *FailureLimiter) Fail(c *fiber.Ctx) { f.l.allow(clientKey(c), f.now()) }
+func (f *FailureLimiter) Fail(c *fiber.Ctx) { f.l.allow(ClientKey(c), f.now()) }

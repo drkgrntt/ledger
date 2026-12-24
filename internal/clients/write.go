@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"ledger/internal/apperr"
+	"ledger/internal/orgctx"
 )
 
 // MaxRateCents keeps a typo from becoming a huge invoice and keeps
@@ -74,10 +75,14 @@ func Create(ctx context.Context, db *sql.DB, in Input) (Client, error) {
 	if err != nil {
 		return Client{}, err
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return Client{}, err
+	}
 	c, err := scan(db.QueryRowContext(ctx, `
-		INSERT INTO clients (name, contact, email, address, default_rate_cents)
-		VALUES ($1, $2, $3, $4, $5) RETURNING `+columns,
-		in.Name, in.Contact, in.Email, in.Address, in.DefaultRateCents))
+		INSERT INTO clients (org_id, name, contact, email, address, default_rate_cents)
+		VALUES ($6, $1, $2, $3, $4, $5) RETURNING `+columns,
+		in.Name, in.Contact, in.Email, in.Address, in.DefaultRateCents, org))
 	if err != nil {
 		return Client{}, fmt.Errorf("create client: %w", err)
 	}
@@ -90,22 +95,34 @@ func Update(ctx context.Context, db *sql.DB, id uuid.UUID, in Input) error {
 	if err != nil {
 		return err
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	return execOne(ctx, db, "update client", `
 		UPDATE clients
 		SET name = $2, contact = $3, email = $4, address = $5, default_rate_cents = $6
-		WHERE id = $1`,
-		id, in.Name, in.Contact, in.Email, in.Address, in.DefaultRateCents)
+		WHERE id = $1 AND org_id = $7`,
+		id, in.Name, in.Contact, in.Email, in.Address, in.DefaultRateCents, org)
 }
 
 // Archive hides a client from pickers. There is no delete.
 func Archive(ctx context.Context, db *sql.DB, id uuid.UUID) error {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	return execOne(ctx, db, "archive client",
-		`UPDATE clients SET archived_at = COALESCE(archived_at, now()) WHERE id = $1`, id)
+		`UPDATE clients SET archived_at = COALESCE(archived_at, now()) WHERE id = $1 AND org_id = $2`, id, org)
 }
 
 // Unarchive brings a client back.
 func Unarchive(ctx context.Context, db *sql.DB, id uuid.UUID) error {
-	return execOne(ctx, db, "unarchive client", `UPDATE clients SET archived_at = NULL WHERE id = $1`, id)
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
+	return execOne(ctx, db, "unarchive client", `UPDATE clients SET archived_at = NULL WHERE id = $1 AND org_id = $2`, id, org)
 }
 
 // execOne runs a statement aimed at one row by id.

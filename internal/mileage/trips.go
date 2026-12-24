@@ -15,6 +15,7 @@ import (
 	"ledger/internal/apperr"
 	"ledger/internal/clients"
 	"ledger/internal/dates"
+	"ledger/internal/orgctx"
 )
 
 // PageSize is how many trips one page of List holds.
@@ -56,9 +57,10 @@ type Page struct {
 	Pages int
 }
 
+// Joins name the org from both sides: the SQL lint counts one filter per table.
 const selectTrip = `
 	SELECT t.id, t.driven_on, t.miles, t.origin, t.destination, t.purpose, t.client_id, COALESCE(c.name, '')
-	FROM trips t LEFT JOIN clients c ON c.id = t.client_id`
+	FROM trips t LEFT JOIN clients c ON c.id = t.client_id AND c.org_id = t.org_id AND t.org_id = c.org_id`
 
 func scanTrip(row interface{ Scan(...any) error }) (Trip, error) {
 	var t Trip
@@ -68,7 +70,11 @@ func scanTrip(row interface{ Scan(...any) error }) (Trip, error) {
 
 // Get returns one trip.
 func Get(ctx context.Context, db *sql.DB, id uuid.UUID) (Trip, error) {
-	t, err := scanTrip(db.QueryRowContext(ctx, selectTrip+` WHERE t.id = $1`, id))
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return Trip{}, err
+	}
+	t, err := scanTrip(db.QueryRowContext(ctx, selectTrip+` WHERE t.id = $1 AND t.org_id = $2`, id, org))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Trip{}, apperr.ErrNotFound
 	}
@@ -84,19 +90,23 @@ func List(ctx context.Context, db *sql.DB, year, page int) (Page, error) {
 		return Page{}, apperr.Invalid("Enter a year, such as 2026.")
 	}
 	from, to := dates.New(year, 1, 1), dates.New(year, 12, 31)
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return Page{}, err
+	}
 	p := Page{Page: min(max(page, 1), maxPage)}
-	err := db.QueryRowContext(ctx, `
+	err = db.QueryRowContext(ctx, `
 		SELECT count(*), COALESCE(sum(miles), 0)::numeric(20, 2)::text
-		FROM trips WHERE driven_on BETWEEN $1 AND $2`, from, to).Scan(&p.Count, &p.Miles)
+		FROM trips WHERE org_id = $3 AND driven_on BETWEEN $1 AND $2`, from, to, org).Scan(&p.Count, &p.Miles)
 	if err != nil {
 		return Page{}, fmt.Errorf("total trips: %w", err)
 	}
 	p.Pages = max(1, (p.Count+PageSize-1)/PageSize)
 
 	rows, err := db.QueryContext(ctx, selectTrip+`
-		WHERE t.driven_on BETWEEN $1 AND $2
+		WHERE t.org_id = $5 AND t.driven_on BETWEEN $1 AND $2
 		ORDER BY t.driven_on DESC, t.created_at DESC, t.id LIMIT $3 OFFSET $4`,
-		from, to, PageSize, (p.Page-1)*PageSize)
+		from, to, PageSize, (p.Page-1)*PageSize, org)
 	if err != nil {
 		return Page{}, fmt.Errorf("list trips: %w", err)
 	}
@@ -117,10 +127,14 @@ func Create(ctx context.Context, db *sql.DB, in TripInput) (uuid.UUID, error) {
 	if err := checkTrip(ctx, db, &in); err != nil {
 		return id, err
 	}
-	err := db.QueryRowContext(ctx, `
-		INSERT INTO trips (driven_on, miles, origin, destination, purpose, client_id)
-		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-		in.DrivenOn, in.Miles, in.Origin, in.Destination, in.Purpose, nullID(in.ClientID)).Scan(&id)
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return id, err
+	}
+	err = db.QueryRowContext(ctx, `
+		INSERT INTO trips (org_id, driven_on, miles, origin, destination, purpose, client_id)
+		VALUES ($7, $1, $2, $3, $4, $5, $6) RETURNING id`,
+		in.DrivenOn, in.Miles, in.Origin, in.Destination, in.Purpose, nullID(in.ClientID), org).Scan(&id)
 	if err != nil {
 		return id, fmt.Errorf("create trip: %w", err)
 	}
@@ -132,10 +146,14 @@ func Update(ctx context.Context, db *sql.DB, id uuid.UUID, in TripInput) error {
 	if err := checkTrip(ctx, db, &in); err != nil {
 		return err
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	res, err := db.ExecContext(ctx, `
 		UPDATE trips SET driven_on = $2, miles = $3, origin = $4, destination = $5, purpose = $6, client_id = $7
-		WHERE id = $1`,
-		id, in.DrivenOn, in.Miles, in.Origin, in.Destination, in.Purpose, nullID(in.ClientID))
+		WHERE id = $1 AND org_id = $8`,
+		id, in.DrivenOn, in.Miles, in.Origin, in.Destination, in.Purpose, nullID(in.ClientID), org)
 	if err := affected(res, err); err != nil {
 		return fmt.Errorf("update trip: %w", err)
 	}
@@ -144,7 +162,11 @@ func Update(ctx context.Context, db *sql.DB, id uuid.UUID, in TripInput) error {
 
 // Delete removes a trip.
 func Delete(ctx context.Context, db *sql.DB, id uuid.UUID) error {
-	res, err := db.ExecContext(ctx, `DELETE FROM trips WHERE id = $1`, id)
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
+	res, err := db.ExecContext(ctx, `DELETE FROM trips WHERE id = $1 AND org_id = $2`, id, org)
 	if err := affected(res, err); err != nil {
 		return fmt.Errorf("delete trip: %w", err)
 	}
