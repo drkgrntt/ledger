@@ -77,3 +77,28 @@ func TestFailingJobsDoNotCrash(t *testing.T) {
 		}
 	}
 }
+
+// Startup picks the schedule's timezone with no org in the context. It reads the
+// oldest org's, and does not fail on a new install with no org at all.
+func TestScheduleLocation(t *testing.T) {
+	ctx := context.Background()
+	db := testutil.NewDB(t)
+	d := deps.New(db, true)
+	if got := ScheduleLocation(ctx, d); got != time.UTC {
+		t.Errorf("no org: %v, want UTC", got)
+	}
+	testutil.OrgContext(t, db) // the oldest org: Chicago
+	if got := ScheduleLocation(ctx, d).String(); got != "America/Chicago" {
+		t.Errorf("one org: %q, want America/Chicago", got)
+	}
+	var second string
+	if err := db.QueryRow(`INSERT INTO orgs (name) VALUES ('Later') RETURNING id`).Scan(&second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO business_settings (org_id, timezone) VALUES ($1, 'Pacific/Auckland')`, second); err != nil {
+		t.Fatal(err)
+	}
+	if got := ScheduleLocation(ctx, d).String(); got != "America/Chicago" {
+		t.Errorf("two orgs: %q, want the oldest org's America/Chicago", got)
+	}
+}

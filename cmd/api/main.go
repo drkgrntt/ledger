@@ -48,11 +48,7 @@ func run() error {
 		return err
 	}
 
-	loc, err := d.Settings.Location(ctx)
-	if err != nil {
-		return err
-	}
-	scheduler, err := jobs.Start(ctx, d, loc)
+	scheduler, err := jobs.Start(ctx, d, jobs.ScheduleLocation(ctx, d))
 	if err != nil {
 		return err
 	}

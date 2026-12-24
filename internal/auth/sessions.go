@@ -144,7 +144,7 @@ func (s *Service) PruneSessions(ctx context.Context, now time.Time) (int64, erro
 // eachOrg runs fn once per org. Work that spans orgs goes through here, so each
 // statement still names one org (tenancy rule 9).
 func (s *Service) eachOrg(ctx context.Context, fn func(org uuid.UUID) error) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM orgs`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM orgs ORDER BY created_at, id`)
 	if err != nil {
 		return err
 	}
