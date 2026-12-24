@@ -1,6 +1,6 @@
 # Plan
 
-`ledger` is a placeholder name. A small, single-business replacement for FreshBooks.
+`ledger` is a placeholder name. A small multi-tenant replacement for FreshBooks.
 
 ## Goal and done
 
@@ -45,7 +45,8 @@ Reasons are in [DECISIONS.md](DECISIONS.md).
 
 ```
 cmd/api          server
-cmd/createuser   make or reset the one account (no web signup)
+cmd/createorg    make an org and print its id
+cmd/createuser   make an account in an org, add one to another org, or reset a password (no web signup)
 cmd/import       FreshBooks import
 internal/database      connection, migrations
 internal/auth          sessions, passwords, API tokens

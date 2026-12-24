@@ -23,6 +23,7 @@ func (s *stubSender) Send(context.Context, mail.Message) error {
 
 func TestInvoiceEmailPages(t *testing.T) {
 	_, d := newApp(t)
+	seedInTestOrg(t, d)
 	sender := &stubSender{}
 	d.Mail = sender
 	app, err := server.New(d, base)

@@ -13,7 +13,7 @@ Add new ones at the bottom. Don't rewrite old ones, supersede them.
 | Store raw source JSON | Fields we skip stay recoverable after FreshBooks is gone | Some storage |
 | Receipts in Postgres | One `pg_dump` backs up everything, volume is low | Larger dumps, move to R2 if it grows |
 | Recurring rules, no bank feed | Automated expenses are recurring charges. A feed adds cost and sensitive access | One-off expenses are entered by hand or MCP |
-| No signup, one account made by command | One user, smaller attack surface | No multi-user |
+| No signup, one account made by command | One user, smaller attack surface | No multi-user. Superseded 2026-12-24 by the multi-tenant rows below |
 | Public subdomain with login, not tailnet only | Usable from any device | Must harden auth |
 | MCP with bearer token, no OAuth | Enough for Claude Code | claude.ai connectors would need OAuth later |
 | MCP cannot delete or send; it can void and change settings (2026-12-20) | Deletes and emails are hard to undo; the owner wants the rest from Claude | Business email and payment instructions stay web-only, so a tricked model cannot redirect money |
@@ -27,3 +27,13 @@ Add new ones at the bottom. Don't rewrite old ones, supersede them.
 | Separate `other_income` table | Money received without an invoice (FreshBooks has it) is still income for tax prep, and forcing it onto a fake invoice would distort invoice lists | Another table to report on; no entry screen yet |
 | Import reads the API into files, then maps offline, dry run by default | The API is read once, mapping is testable, and a dry run in a rolled-back transaction shows constraint errors before anything is written | Two steps (`fetch`, `run`) |
 | Imported deleted and archived clients are kept, as archived | Their invoices must have a client | Archived clients to ignore |
+| Multi-tenant: every owned table has `org_id`, org carried in the context, explicit `org_id` in every query, enforced by tests | Let other people (a partner, a client) use the app without seeing each other's books. Row-level security can come later | Every new query and table must follow the rules in AGENTS.md. Tests are the guard |
+| Many orgs per user, switch from the top bar. Roles `owner` and `member`, equal access to records | The owner works in a personal org and in shared ones (for example with a partner) | Only an owner may change the business profile, tokens and members. Member management has no screen yet, it is `createuser -join` |
+| A session holds its current org; an API token belongs to one org | The org always comes from the server, never from a request | A token cannot be moved between orgs |
+| Separate logins in pipeline and ledger | Shared auth is a bigger change and joins the two apps | Two passwords. The org ids in the two apps are not linked |
+| The running timer is per person | Two people in one org each track their own time | Stop and discard act only on your own timer |
+| Time logged over MCP goes to the org's oldest owner | A token has no person; time entries need one | A token's time is attributed to that owner, not to who ran Claude |
+| Per-org invoice numbers and business profile (`UNIQUE (org_id)` replaces the singleton) | Each org keeps its own books | Two orgs can both have invoice 0000001 |
+| Composite foreign keys `(org_id, parent_id)` | A row cannot point at another org's record even if the code forgets to check | Tables carry a unique `(org_id, id)` index. Three links stay plain foreign keys, because Postgres 13 cannot `SET NULL` one column of a composite key; the code checks their org |
+| `createuser` only creates; `-join` and `-reset` are separate flags | The old command overwrote the one account, which would overwrite anyone's | A reset signs that account out, but leaves the org's API tokens |
+| Failed logins: 10 an hour per account, 500 across all | With many accounts one shared cap would let an attacker lock everyone out | An attacker can still lock one account out for an hour |

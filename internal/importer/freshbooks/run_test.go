@@ -1,7 +1,6 @@
 package freshbooks
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"strings"
@@ -63,7 +62,7 @@ func replaceIn(t *testing.T, recs []json.RawMessage, old, new string) {
 
 func TestDryRunWritesNothing(t *testing.T) {
 	db := testutil.NewDB(t)
-	rep, err := Run(context.Background(), db, loadFixture(t), false)
+	rep, err := Run(testutil.OrgContext(t, db), db, loadFixture(t), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,8 +81,8 @@ func TestDryRunWritesNothing(t *testing.T) {
 }
 
 func TestApplyWritesExpectedRows(t *testing.T) {
-	ctx := context.Background()
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	rep, err := Run(ctx, db, loadFixture(t), true)
 	if err != nil {
 		t.Fatal(err)
@@ -189,8 +188,8 @@ func TestApplyWritesExpectedRows(t *testing.T) {
 }
 
 func TestSecondApplyChangesNothing(t *testing.T) {
-	ctx := context.Background()
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	raw := loadFixture(t)
 	if _, err := Run(ctx, db, raw, true); err != nil {
 		t.Fatal(err)
@@ -224,8 +223,8 @@ func TestSecondApplyChangesNothing(t *testing.T) {
 }
 
 func TestReimportUpdatesChangedRecord(t *testing.T) {
-	ctx := context.Background()
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	raw := loadFixture(t)
 	if _, err := Run(ctx, db, raw, true); err != nil {
 		t.Fatal(err)
@@ -245,11 +244,12 @@ func TestReimportUpdatesChangedRecord(t *testing.T) {
 
 func TestCutoverRefuses(t *testing.T) {
 	db := testutil.NewDB(t)
+	testutil.OrgContext(t, db)
 	if _, err := db.Exec(`UPDATE business_settings SET cutover_at = now()`); err != nil {
 		t.Fatal(err)
 	}
 	for _, apply := range []bool{false, true} {
-		_, err := Run(context.Background(), db, loadFixture(t), apply)
+		_, err := Run(testutil.ContextOf(t, db), db, loadFixture(t), apply)
 		if err != ErrCutover {
 			t.Errorf("apply=%v: got %v, want ErrCutover", apply, err)
 		}
@@ -277,10 +277,11 @@ func TestBadDataFailsClearlyAndWritesNothing(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			db := testutil.NewDB(t)
+			testutil.OrgContext(t, db)
 			raw := loadFixture(t)
 			tc.mutate(t, raw)
 			for _, apply := range []bool{false, true} {
-				_, err := Run(context.Background(), db, raw, apply)
+				_, err := Run(testutil.ContextOf(t, db), db, raw, apply)
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("apply=%v: got %v, want error containing %q", apply, err, tc.wantErr)
 				}
@@ -293,8 +294,8 @@ func TestBadDataFailsClearlyAndWritesNothing(t *testing.T) {
 }
 
 func TestNextInvoiceNumberRaisedNeverLowered(t *testing.T) {
-	ctx := context.Background()
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	if _, err := db.Exec(`UPDATE business_settings SET next_invoice_number = 100`); err != nil {
 		t.Fatal(err)
 	}
@@ -307,8 +308,8 @@ func TestNextInvoiceNumberRaisedNeverLowered(t *testing.T) {
 }
 
 func TestReconcile(t *testing.T) {
-	ctx := context.Background()
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	raw := loadFixture(t)
 	if _, err := Run(ctx, db, raw, true); err != nil {
 		t.Fatal(err)

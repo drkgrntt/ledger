@@ -14,11 +14,10 @@ import (
 	"ledger/internal/apperr"
 	"ledger/internal/clients"
 	"ledger/internal/dates"
+	"ledger/internal/orgctx"
 	"ledger/internal/testutil"
 	tt "ledger/internal/timetracking"
 )
-
-var ctx = context.Background()
 
 func TestParseDuration(t *testing.T) {
 	good := map[string]int64{
@@ -49,6 +48,7 @@ func TestParseDuration(t *testing.T) {
 
 type fixture struct {
 	db             *sql.DB
+	ctx            context.Context
 	client, other  uuid.UUID
 	project, rated uuid.UUID // of client: without and with its own rate
 	foreign        uuid.UUID // of other
@@ -58,15 +58,16 @@ func setup(t *testing.T) fixture {
 	t.Helper()
 	t.Parallel()
 	f := fixture{db: testutil.NewDB(t)}
+	f.ctx = testutil.OrgContext(t, f.db)
 	client := func(name string, rate int64) uuid.UUID {
-		c, err := clients.Create(ctx, f.db, clients.Input{Name: name, DefaultRateCents: rate})
+		c, err := clients.Create(f.ctx, f.db, clients.Input{Name: name, DefaultRateCents: rate})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return c.ID
 	}
 	project := func(c uuid.UUID, rate *int64) uuid.UUID {
-		id, err := clients.CreateProject(ctx, f.db, clients.ProjectInput{ClientID: c, Name: "p", RateCents: rate})
+		id, err := clients.CreateProject(f.ctx, f.db, clients.ProjectInput{ClientID: c, Name: "p", RateCents: rate})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -84,7 +85,7 @@ func (f fixture) entry() tt.EntryInput {
 
 func (f fixture) add(t *testing.T, in tt.EntryInput) uuid.UUID {
 	t.Helper()
-	id, err := tt.Create(ctx, f.db, in)
+	id, err := tt.Create(f.ctx, f.db, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +94,7 @@ func (f fixture) add(t *testing.T, in tt.EntryInput) uuid.UUID {
 
 func (f fixture) get(t *testing.T, id uuid.UUID) tt.Entry {
 	t.Helper()
-	e, err := tt.Get(ctx, f.db, id)
+	e, err := tt.Get(f.ctx, f.db, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +135,7 @@ func TestCreateUpdateDelete(t *testing.T) {
 	bad := func(what, contains string, change func(*tt.EntryInput)) {
 		in := f.entry()
 		change(&in)
-		_, err := tt.Create(ctx, f.db, in)
+		_, err := tt.Create(f.ctx, f.db, in)
 		invalid(t, what, err, contains)
 	}
 	bad("no client", "client", func(in *tt.EntryInput) { in.ClientID = uuid.Nil })
@@ -149,27 +150,27 @@ func TestCreateUpdateDelete(t *testing.T) {
 	} {
 		in := f.entry()
 		change(&in)
-		_, err := tt.Create(ctx, f.db, in)
+		_, err := tt.Create(f.ctx, f.db, in)
 		notFound(t, what, err)
 	}
 
 	id := f.add(t, f.entry())
 	in := f.entry()
 	in.ProjectID, in.Note, in.Billable, in.DurationSeconds = f.rated, " hi ", false, 60
-	if err := tt.Update(ctx, f.db, id, in); err != nil {
+	if err := tt.Update(f.ctx, f.db, id, in); err != nil {
 		t.Fatal(err)
 	}
 	if e := f.get(t, id); e.ProjectID != f.rated || e.Note != "hi" || e.Billable || e.DurationSeconds != 60 || e.WorkDate != in.WorkDate {
 		t.Errorf("updated: %+v", e)
 	}
 	in.ProjectID = f.foreign
-	invalid(t, "update foreign project", tt.Update(ctx, f.db, id, in), "different client")
+	invalid(t, "update foreign project", tt.Update(f.ctx, f.db, id, in), "different client")
 
-	if err := tt.Delete(ctx, f.db, id); err != nil {
+	if err := tt.Delete(f.ctx, f.db, id); err != nil {
 		t.Fatal(err)
 	}
-	notFound(t, "delete again", tt.Delete(ctx, f.db, id))
-	notFound(t, "update deleted", tt.Update(ctx, f.db, id, f.entry()))
+	notFound(t, "delete again", tt.Delete(f.ctx, f.db, id))
+	notFound(t, "update deleted", tt.Update(f.ctx, f.db, id, f.entry()))
 }
 
 func TestEffectiveRate(t *testing.T) {
@@ -191,21 +192,21 @@ func TestArchivedRefs(t *testing.T) {
 	in := f.entry()
 	in.ProjectID = f.project
 	id := f.add(t, in)
-	if err := clients.ArchiveProject(ctx, f.db, f.project); err != nil {
+	if err := clients.ArchiveProject(f.ctx, f.db, f.project); err != nil {
 		t.Fatal(err)
 	}
-	_, err := tt.Create(ctx, f.db, in)
+	_, err := tt.Create(f.ctx, f.db, in)
 	invalid(t, "archived project", err, "archived")
-	if err := clients.Archive(ctx, f.db, f.client); err != nil {
+	if err := clients.Archive(f.ctx, f.db, f.client); err != nil {
 		t.Fatal(err)
 	}
-	_, err = tt.Create(ctx, f.db, f.entry())
+	_, err = tt.Create(f.ctx, f.db, f.entry())
 	invalid(t, "archived client", err, "archived")
-	_, err = tt.Start(ctx, f.db, tt.StartInput{ClientID: f.client}, time.Now(), time.UTC)
+	_, err = tt.Start(f.ctx, f.db, tt.StartInput{ClientID: f.client}, time.Now(), time.UTC)
 	invalid(t, "start archived", err, "archived")
 	// History keeps working.
 	in.Note = "still editable"
-	if err := tt.Update(ctx, f.db, id, in); err != nil {
+	if err := tt.Update(f.ctx, f.db, id, in); err != nil {
 		t.Errorf("edit history: %v", err)
 	}
 }
@@ -216,9 +217,9 @@ func TestInvoicedIsLocked(t *testing.T) {
 	if _, err := f.db.Exec(`UPDATE time_entries SET invoice_line_id = $1 WHERE id = $2`, f.invoiceLine(t), id); err != nil {
 		t.Fatal(err)
 	}
-	invalid(t, "update", tt.Update(ctx, f.db, id, f.entry()), "invoice")
-	invalid(t, "delete", tt.Delete(ctx, f.db, id), "invoice")
-	invalid(t, "discard", tt.Discard(ctx, f.db, id), "no longer running")
+	invalid(t, "update", tt.Update(f.ctx, f.db, id, f.entry()), "invoice")
+	invalid(t, "delete", tt.Delete(f.ctx, f.db, id), "invoice")
+	invalid(t, "discard", tt.Discard(f.ctx, f.db, id), "no longer running")
 	if !f.get(t, id).Locked() {
 		t.Error("entry should be locked")
 	}
@@ -231,9 +232,9 @@ func TestLockUnderConcurrentInvoicing(t *testing.T) {
 		"update": func(id uuid.UUID) error {
 			in := f.entry()
 			in.DurationSeconds = 1
-			return tt.Update(ctx, f.db, id, in)
+			return tt.Update(f.ctx, f.db, id, in)
 		},
-		"delete": func(id uuid.UUID) error { return tt.Delete(ctx, f.db, id) },
+		"delete": func(id uuid.UUID) error { return tt.Delete(f.ctx, f.db, id) },
 	} {
 		id, line := f.add(t, f.entry()), f.invoiceLine(t)
 		tx, err := f.db.Begin()
@@ -274,13 +275,13 @@ func TestTimer(t *testing.T) {
 	// 03:00 UTC on the 11th is still the 10th in Chicago.
 	now := time.Date(2026, 3, 11, 3, 0, 0, 0, time.UTC)
 
-	if e, err := tt.Running(ctx, f.db); e != nil || err != nil {
+	if e, err := tt.Running(f.ctx, f.db); e != nil || err != nil {
 		t.Fatalf("idle: %v %v", e, err)
 	}
-	_, err = tt.Start(ctx, f.db, tt.StartInput{ClientID: f.client, ProjectID: f.foreign}, now, chicago)
+	_, err = tt.Start(f.ctx, f.db, tt.StartInput{ClientID: f.client, ProjectID: f.foreign}, now, chicago)
 	invalid(t, "foreign project", err, "different client")
 
-	first, err := tt.Start(ctx, f.db, tt.StartInput{ClientID: f.client, ProjectID: f.rated, Note: "a"}, now, chicago)
+	first, err := tt.Start(f.ctx, f.db, tt.StartInput{ClientID: f.client, ProjectID: f.rated, Note: "a"}, now, chicago)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,48 +289,48 @@ func TestTimer(t *testing.T) {
 	if !e.Running() || e.WorkDate != dates.New(2026, 3, 10) || !e.Billable || e.Elapsed(now.Add(time.Minute)) != 60 {
 		t.Errorf("started: %+v", e)
 	}
-	invalid(t, "edit running", tt.Update(ctx, f.db, first, f.entry()), "running")
-	invalid(t, "delete running", tt.Delete(ctx, f.db, first), "running")
+	invalid(t, "edit running", tt.Update(f.ctx, f.db, first, f.entry()), "running")
+	invalid(t, "delete running", tt.Delete(f.ctx, f.db, first), "running")
 
 	// A rejected start must leave the running timer alone.
-	_, err = tt.Start(ctx, f.db, tt.StartInput{ClientID: uuid.New()}, now.Add(time.Hour), chicago)
+	_, err = tt.Start(f.ctx, f.db, tt.StartInput{ClientID: uuid.New()}, now.Add(time.Hour), chicago)
 	notFound(t, "start unknown client", err)
 	if !f.get(t, first).Running() {
 		t.Error("failed start stopped the timer")
 	}
 
-	second, err := tt.Start(ctx, f.db, tt.StartInput{ClientID: f.other}, now.Add(90*time.Second), chicago)
+	second, err := tt.Start(f.ctx, f.db, tt.StartInput{ClientID: f.other}, now.Add(90*time.Second), chicago)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if e := f.get(t, first); e.Running() || e.DurationSeconds != 90 {
 		t.Errorf("auto stop: %+v", e)
 	}
-	invalid(t, "stale stop", tt.Stop(ctx, f.db, first, now), "no longer running")
-	invalid(t, "stale discard", tt.Discard(ctx, f.db, first), "no longer running")
+	invalid(t, "stale stop", tt.Stop(f.ctx, f.db, first, now), "no longer running")
+	invalid(t, "stale discard", tt.Discard(f.ctx, f.db, first), "no longer running")
 
 	// Over 24h stays as measured; elapsed adds to what was there.
 	if _, err := f.db.Exec(`UPDATE time_entries SET duration_seconds = 10 WHERE id = $1`, second); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Stop(ctx, f.db, second, now.Add(90*time.Second+30*time.Hour+900*time.Millisecond)); err != nil {
+	if err := tt.Stop(f.ctx, f.db, second, now.Add(90*time.Second+30*time.Hour+900*time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
 	if e := f.get(t, second); e.Running() || e.DurationSeconds != 30*3600+10 {
 		t.Errorf("long timer: %+v", e)
 	}
 
-	third, err := tt.Start(ctx, f.db, tt.StartInput{ClientID: f.client}, now, chicago)
+	third, err := tt.Start(f.ctx, f.db, tt.StartInput{ClientID: f.client}, now, chicago)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Discard(ctx, f.db, third); err != nil {
+	if err := tt.Discard(f.ctx, f.db, third); err != nil {
 		t.Fatal(err)
 	}
-	_, err = tt.Get(ctx, f.db, third)
+	_, err = tt.Get(f.ctx, f.db, third)
 	notFound(t, "discarded", err)
-	notFound(t, "stop unknown", tt.Stop(ctx, f.db, uuid.New(), now))
-	notFound(t, "discard unknown", tt.Discard(ctx, f.db, uuid.New()))
+	notFound(t, "stop unknown", tt.Stop(f.ctx, f.db, uuid.New(), now))
+	notFound(t, "discard unknown", tt.Discard(f.ctx, f.db, uuid.New()))
 }
 
 func TestConcurrentStarts(t *testing.T) {
@@ -337,7 +338,7 @@ func TestConcurrentStarts(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			if _, err := tt.Start(ctx, f.db, tt.StartInput{ClientID: f.client}, time.Now(), time.UTC); err != nil {
+			if _, err := tt.Start(f.ctx, f.db, tt.StartInput{ClientID: f.client}, time.Now(), time.UTC); err != nil {
 				t.Error(err)
 			}
 		})
@@ -375,19 +376,19 @@ func TestListAndTotals(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	list, more, err := tt.List(ctx, f.db, march)
+	list, more, err := tt.List(f.ctx, f.db, march)
 	if err != nil || more || len(list) != 6 || list[0].WorkDate != march.To {
 		t.Fatalf("list: %d %v %v", len(list), more, err)
 	}
-	sum, err := tt.Sum(ctx, f.db, march)
+	sum, err := tt.Sum(f.ctx, f.db, march)
 	if want := (tt.Totals{Seconds: 3*3600 + 1801, BillableSeconds: 2*3600 + 1801, UnbilledCents: 20001}); err != nil || sum != want {
 		t.Errorf("sum: %+v %v, want %+v", sum, err, want)
 	}
 
 	one := march
 	one.ClientID = f.other
-	list, _, _ = tt.List(ctx, f.db, one)
-	sum, _ = tt.Sum(ctx, f.db, one)
+	list, _, _ = tt.List(f.ctx, f.db, one)
+	sum, _ = tt.Sum(f.ctx, f.db, one)
 	if len(list) != 1 || sum.Seconds != 1 || sum.UnbilledCents != 1 {
 		t.Errorf("by client: %d %+v", len(list), sum)
 	}
@@ -397,19 +398,68 @@ func TestListAndTotals(t *testing.T) {
 		t.Fatal(err)
 	}
 	may := tt.Filter{From: dates.New(2026, 5, 1), To: dates.New(2026, 5, 1)}
-	list, more, _ = tt.List(ctx, f.db, may)
+	list, more, _ = tt.List(f.ctx, f.db, may)
 	if len(list) != tt.PageSize || !more {
 		t.Errorf("page 1: %d %v", len(list), more)
 	}
 	may.Page = 2
-	if list, more, _ = tt.List(ctx, f.db, may); len(list) != 1 || more {
+	if list, more, _ = tt.List(f.ctx, f.db, may); len(list) != 1 || more {
 		t.Errorf("page 2: %d %v", len(list), more)
 	}
 
 	for _, bad := range []tt.Filter{{}, {From: march.To, To: march.From}} {
-		_, _, err := tt.List(ctx, f.db, bad)
+		_, _, err := tt.List(f.ctx, f.db, bad)
 		invalid(t, "list", err, "date")
-		_, err = tt.Sum(ctx, f.db, bad)
+		_, err = tt.Sum(f.ctx, f.db, bad)
 		invalid(t, "sum", err, "date")
+	}
+}
+
+// The running timer is each person's own: two people in one org can each have
+// one, and neither can stop or discard the other's.
+func TestTimerIsPerUser(t *testing.T) {
+	f := setup(t)
+	now := time.Date(2026, 3, 11, 15, 0, 0, 0, time.UTC)
+	org, err := orgctx.From(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var other uuid.UUID
+	if err := f.db.QueryRow(`INSERT INTO users (email, password_hash) VALUES ('second@test.co', 'x') RETURNING id`).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Exec(`INSERT INTO memberships (user_id, org_id, role) VALUES ($1, $2, 'member')`, other, org); err != nil {
+		t.Fatal(err)
+	}
+	mine, theirs := f.ctx, orgctx.WithUser(f.ctx, other)
+
+	first, err := tt.Start(mine, f.db, tt.StartInput{ClientID: f.client}, now, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, err := tt.Running(theirs, f.db); e != nil || err != nil {
+		t.Fatalf("the other person sees my timer: %v %v", e, err)
+	}
+	second, err := tt.Start(theirs, f.db, tt.StartInput{ClientID: f.client}, now, time.UTC)
+	if err != nil {
+		t.Fatalf("a second person cannot start their own timer: %v", err)
+	}
+	if e, _ := tt.Running(mine, f.db); e == nil || e.ID != first {
+		t.Errorf("my timer is %v, want %v", e, first)
+	}
+	if e, _ := tt.Running(theirs, f.db); e == nil || e.ID != second {
+		t.Errorf("their timer is %v, want %v", e, second)
+	}
+
+	invalid(t, "stop theirs", tt.Stop(mine, f.db, second, now.Add(time.Hour)), "no longer running")
+	invalid(t, "discard theirs", tt.Discard(mine, f.db, second), "no longer running")
+	if e, _ := tt.Running(theirs, f.db); e == nil || e.ID != second {
+		t.Error("their timer was stopped by someone else")
+	}
+	if err := tt.Stop(mine, f.db, first, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := tt.Running(theirs, f.db); e == nil {
+		t.Error("stopping my timer stopped theirs")
 	}
 }

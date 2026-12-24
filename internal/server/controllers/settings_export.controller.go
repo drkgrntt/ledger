@@ -9,6 +9,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 
+	"ledger/internal/orgctx"
 	"ledger/internal/reports"
 	"ledger/internal/views"
 )
@@ -43,7 +44,12 @@ func init() {
 // streams the file.
 func exportStream(c *fiber.Ctx, filename, onError string, open func(context.Context) (*reports.Stream, error)) error {
 	// Not the request's context: the body is written after the handler returns.
-	ctx, cancel := context.WithTimeout(context.Background(), exportTimeout)
+	// It still has to say which org the file is of.
+	org, err := orgctx.From(c.UserContext())
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(orgctx.With(context.Background(), org), exportTimeout)
 	stream, err := open(ctx)
 	if err != nil {
 		cancel()

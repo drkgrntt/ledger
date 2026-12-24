@@ -11,6 +11,7 @@ import (
 
 	"ledger/internal/apperr"
 	"ledger/internal/dates"
+	"ledger/internal/orgctx"
 )
 
 // StartInput is what a new timer is for.
@@ -24,15 +25,26 @@ var errNotRunning = apperr.Invalid("That timer is no longer running.")
 
 // stopSQL adds the elapsed whole seconds. It is not capped at 24 hours, so a
 // forgotten timer shows what was measured.
+// stopSQL takes now as $1, the org as $2 and the user as $3: a timer belongs to
+// one person, so stopping never touches a colleague's.
 const stopSQL = `
 	UPDATE time_entries
 	SET duration_seconds = duration_seconds + GREATEST(0, FLOOR(EXTRACT(EPOCH FROM ($1::timestamptz - started_at))))::int,
 	    started_at = NULL
-	WHERE started_at IS NOT NULL`
+	WHERE org_id = $2 AND user_id = $3 AND started_at IS NOT NULL`
 
-// Running returns the running timer, or nil when there is none.
+// Running returns the running timer of the person working, or nil.
 func Running(ctx context.Context, db *sql.DB) (*Entry, error) {
-	e, err := scanEntry(db.QueryRowContext(ctx, entrySelect+`WHERE t.started_at IS NOT NULL`))
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return nil, err
+	}
+	user, err := orgctx.UserFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	e, err := scanEntry(db.QueryRowContext(ctx,
+		entrySelect+`WHERE t.org_id = $1 AND t.user_id = $2 AND t.started_at IS NOT NULL`, org, user))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -49,6 +61,14 @@ func Start(ctx context.Context, db *sql.DB, in StartInput, now time.Time, loc *t
 	if err != nil {
 		return uuid.Nil, err
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	user, err := orgctx.UserFrom(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("start timer: %w", err)
@@ -60,17 +80,17 @@ func Start(ctx context.Context, db *sql.DB, in StartInput, now time.Time, loc *t
 	}
 	// Without this, two starts at once would both find nothing to stop and one
 	// would fail on the one-running index.
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('ledger.timer'))`); err != nil {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('ledger.timer:' || $1::text || ':' || $2::text))`, org, user); err != nil {
 		return uuid.Nil, fmt.Errorf("start timer: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, stopSQL, now); err != nil {
+	if _, err := tx.ExecContext(ctx, stopSQL, now, org, user); err != nil {
 		return uuid.Nil, fmt.Errorf("start timer: %w", err)
 	}
 	var id uuid.UUID
 	err = tx.QueryRowContext(ctx, `
-		INSERT INTO time_entries (client_id, project_id, work_date, started_at, note)
-		VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-		in.ClientID, nullable(in.ProjectID), dates.Today(now, loc), now, note).Scan(&id)
+		INSERT INTO time_entries (org_id, user_id, client_id, project_id, work_date, started_at, note)
+		VALUES ($6, $7, $1, $2, $3, $4, $5) RETURNING id`,
+		in.ClientID, nullable(in.ProjectID), dates.Today(now, loc), now, note, org, user).Scan(&id)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("start timer: %w", err)
 	}
@@ -83,13 +103,30 @@ func Start(ctx context.Context, db *sql.DB, in StartInput, now time.Time, loc *t
 // Stop ends the running timer id. Naming it keeps a stale page from stopping a
 // newer timer.
 func Stop(ctx context.Context, db *sql.DB, id uuid.UUID, now time.Time) error {
-	return timerChange(ctx, db, id, stopSQL+` AND id = $2`, now, id)
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
+	user, err := orgctx.UserFrom(ctx)
+	if err != nil {
+		return err
+	}
+	return timerChange(ctx, db, id, stopSQL+` AND id = $4`, now, org, user, id)
 }
 
 // Discard deletes the running timer id.
 func Discard(ctx context.Context, db *sql.DB, id uuid.UUID) error {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
+	user, err := orgctx.UserFrom(ctx)
+	if err != nil {
+		return err
+	}
 	return timerChange(ctx, db, id,
-		`DELETE FROM time_entries WHERE id = $1 AND started_at IS NOT NULL AND invoice_line_id IS NULL`, id)
+		`DELETE FROM time_entries WHERE id = $1 AND org_id = $2 AND user_id = $3 AND started_at IS NOT NULL AND invoice_line_id IS NULL`,
+		id, org, user)
 }
 
 func timerChange(ctx context.Context, db *sql.DB, id uuid.UUID, query string, args ...any) error {

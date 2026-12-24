@@ -1,5 +1,7 @@
 package views
 
+import "ledger/internal/orgctx"
+
 type navItem struct{ Path, Label string }
 
 var navItems = []navItem{
@@ -39,6 +41,7 @@ templ document(title string) {
 			<link rel="stylesheet" href={ asset("css/mileage.css") }/>
 			<link rel="stylesheet" href={ asset("css/reports.css") }/>
 			<script src={ asset("js/htmx.min.js") } defer></script>
+			<script src={ asset("js/org.js") } defer></script>
 		</head>
 		<body>
 			{ children... }
@@ -56,6 +59,21 @@ templ navLinks(active string) {
 	}
 }
 
+// orgMenu switches the working org. It shows only for someone in more than one.
+templ orgMenu() {
+	if choices := orgctx.Choices(ctx); len(choices) > 1 {
+		<form method="post" action="/org" class="org-menu">
+			<label class="visually-hidden" for="org_id">Org</label>
+			<select name="org_id" id="org_id" data-autosubmit>
+				for _, ch := range choices {
+					<option value={ ch.ID.String() } selected?={ ch.Current }>{ ch.Name }</option>
+				}
+			</select>
+			<noscript><button type="submit" class="button-quiet">Switch</button></noscript>
+		</form>
+	}
+}
+
 templ logoutForm() {
 	<form method="post" action="/logout">
 		<button type="submit" class="button-quiet">Log out</button>
@@ -69,12 +87,14 @@ templ Layout(title, active string) {
 		<header class="topbar">
 			<a class="brand" href="/">ledger</a>
 			<div class="topbar-logout">
+				@orgMenu()
 				@logoutForm()
 			</div>
 			<details class="menu">
 				<summary aria-label="Menu"><span aria-hidden="true">☰</span></summary>
 				<nav class="menu-panel" aria-label="Main">
 					@navLinks(active)
+					@orgMenu()
 					@logoutForm()
 				</nav>
 			</details>

@@ -14,7 +14,20 @@ func TestFirstLine(t *testing.T) {
 }
 
 func TestEmailRequired(t *testing.T) {
-	if run("") == nil {
+	if run(options{}) == nil {
 		t.Fatal("expected an error")
+	}
+}
+
+func TestOrgRequiredToCreateOrJoin(t *testing.T) {
+	for _, o := range []options{
+		{email: "a@b.co"},
+		{email: "a@b.co", org: "not-an-id"},
+		{email: "a@b.co", join: true},
+		{email: "a@b.co", reset: true, join: true},
+	} {
+		if run(o) == nil {
+			t.Errorf("%+v: expected an error", o)
+		}
 	}
 }

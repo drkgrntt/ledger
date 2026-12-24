@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/crypto/bcrypt"
 
 	"ledger/internal/apperr"
@@ -57,47 +58,77 @@ func (s *Service) Authenticate(ctx context.Context, email, password string) (uui
 	return id, nil
 }
 
-// UpsertUser creates the single account, or replaces it, and ends every
-// session.
-func (s *Service) UpsertUser(ctx context.Context, email, password string) error {
+// ErrUserExists means CreateUser found the email already in use. It never
+// touches the existing account.
+var ErrUserExists = errors.New("a user with that email already exists")
+
+// ErrNoUser means SetPassword found no account with that email.
+var ErrNoUser = errors.New("no user with that email")
+
+// checkLogin validates an email and password and hashes the password.
+func checkLogin(email, password string) (string, []byte, error) {
 	email = strings.TrimSpace(email)
 	if a, err := mail.ParseAddress(email); err != nil || a.Address != email {
-		return apperr.Invalid("Enter a valid email address.")
+		return "", nil, apperr.Invalid("Enter a valid email address.")
 	}
 	if len(password) < minPassword || len(password) > maxPassword {
-		return apperr.Invalid(fmt.Sprintf("Password must be %d to %d bytes.", minPassword, maxPassword))
+		return "", nil, apperr.Invalid(fmt.Sprintf("Password must be %d to %d bytes.", minPassword, maxPassword))
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcryptCost)
 	if err != nil {
-		return fmt.Errorf("hash password: %w", err)
+		return "", nil, fmt.Errorf("hash password: %w", err)
 	}
+	return email, hash, nil
+}
 
+// CreateUser makes a new account and nothing else. An email that is already
+// taken is ErrUserExists and the existing account is left exactly as it was.
+func (s *Service) CreateUser(ctx context.Context, email, password string) (uuid.UUID, error) {
+	email, hash, err := checkLogin(email, password)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	var id uuid.UUID
+	err = s.db.QueryRowContext(ctx,
+		`INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id`, email, string(hash)).Scan(&id)
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23505" {
+		return uuid.Nil, ErrUserExists
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("create user: %w", err)
+	}
+	return id, nil
+}
+
+// SetPassword changes one existing account's password and signs that account
+// out everywhere. Other accounts, and every org's API tokens, are untouched.
+func (s *Service) SetPassword(ctx context.Context, email, password string) error {
+	email, hash, err := checkLogin(email, password)
+	if err != nil {
+		return err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-
-	// Two runs at once must not leave two accounts.
-	if _, err := tx.ExecContext(ctx, `LOCK TABLE users IN EXCLUSIVE MODE`); err != nil {
-		return fmt.Errorf("lock users: %w", err)
+	var id uuid.UUID
+	err = tx.QueryRowContext(ctx,
+		`UPDATE users SET password_hash = $2, updated_at = now() WHERE lower(email) = lower($1) RETURNING id`,
+		email, string(hash)).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNoUser
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions`); err != nil {
-		return fmt.Errorf("end sessions: %w", err)
-	}
-	res, err := tx.ExecContext(ctx, `UPDATE users SET email = $1, password_hash = $2`, email, string(hash))
 	if err != nil {
 		return fmt.Errorf("update user: %w", err)
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
+	if err := tx.Commit(); err != nil {
 		return err
 	}
-	if n == 0 {
-		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO users (email, password_hash) VALUES ($1, $2)`, email, string(hash)); err != nil {
-			return fmt.Errorf("create user: %w", err)
-		}
-	}
-	return tx.Commit()
+	// Sessions are per org, so sign the account out of each org in turn.
+	return s.eachOrg(ctx, func(org uuid.UUID) error {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE org_id = $1 AND user_id = $2`, org, id)
+		return err
+	})
 }

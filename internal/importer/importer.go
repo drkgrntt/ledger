@@ -9,6 +9,8 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+
+	"ledger/internal/orgctx"
 )
 
 // FreshBooks is the source name stored on imported rows.
@@ -50,14 +52,19 @@ func Worse(a, b Outcome) Outcome {
 	return a
 }
 
-// Upsert runs query, which must be an INSERT ... ON CONFLICT (source,
-// external_id) DO UPDATE ... WHERE <something differs> RETURNING id, (xmax = 0).
-// No returned row means the stored record already matched, so the id is looked
-// up from table (a constant, never user input).
+// Upsert runs query, which must be an INSERT ... ON CONFLICT (org_id, source,
+// external_id) DO UPDATE ... WHERE <something differs> RETURNING id, (xmax = 0),
+// and which sets org_id from the context's org. No returned row means the
+// stored record already matched, so the id is looked up from table (a
+// constant, never user input) in the same org.
 func Upsert(ctx context.Context, db DBTX, table, source, externalID, query string, args ...any) (uuid.UUID, Outcome, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return uuid.Nil, 0, err
+	}
 	var id uuid.UUID
 	var inserted bool
-	err := db.QueryRowContext(ctx, query, args...).Scan(&id, &inserted)
+	err = db.QueryRowContext(ctx, query, args...).Scan(&id, &inserted)
 	switch {
 	case err == nil && inserted:
 		return id, Created, nil
@@ -65,7 +72,7 @@ func Upsert(ctx context.Context, db DBTX, table, source, externalID, query strin
 		return id, Updated, nil
 	case errors.Is(err, sql.ErrNoRows):
 		err = db.QueryRowContext(ctx,
-			`SELECT id FROM `+table+` WHERE source = $1 AND external_id = $2`, source, externalID).Scan(&id)
+			`SELECT id FROM `+table+` WHERE org_id = $3 AND source = $1 AND external_id = $2`, source, externalID, org).Scan(&id)
 		if err != nil {
 			return uuid.Nil, 0, fmt.Errorf("find unchanged %s: %w", table, err)
 		}

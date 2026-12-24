@@ -10,8 +10,10 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
 
 	"ledger/internal/apitokens"
+	"ledger/internal/orgctx"
 	"ledger/internal/server/deps"
 )
 
@@ -98,8 +100,8 @@ func newTwoOrgs(t *testing.T) twoOrgs {
 	app, d := newApp(t)
 	form := addUser(t, d) // a@b.co, used for org A's sign-in
 
-	// UpsertUser is the single-account command and rewrites every user, so
-	// the users are named after their org and seeded by hand.
+	// The users are named after their org and seeded by hand. addUser put the
+	// first in the shared test org, which this test does not use.
 	var alpha, bravo string
 	if err := d.DB.QueryRow(`UPDATE users SET email = 'alpha@b.co' RETURNING id`).Scan(&alpha); err != nil {
 		t.Fatal(err)
@@ -120,6 +122,9 @@ func newTwoOrgs(t *testing.T) twoOrgs {
 			t.Fatal(err)
 		}
 	}
+	if _, err := d.DB.Exec(`DELETE FROM memberships`); err != nil {
+		t.Fatal(err)
+	}
 	for _, o := range []orgData{x.a, x.b} {
 		if _, err := d.DB.Exec(`INSERT INTO memberships (user_id, org_id, role) VALUES ($1, $2, 'owner')`, o.user, o.org); err != nil {
 			t.Fatal(err)
@@ -136,11 +141,12 @@ func newTwoOrgs(t *testing.T) twoOrgs {
 // tokenFor makes an API token that belongs to one org.
 func (x twoOrgs) tokenFor(org, name string, canWrite bool) string {
 	x.t.Helper()
-	secret, err := apitokens.Create(context.Background(), x.d.DB, name, canWrite)
+	id, err := uuid.Parse(org)
 	if err != nil {
 		x.t.Fatal(err)
 	}
-	if _, err := x.d.DB.Exec(`UPDATE api_tokens SET org_id = $1 WHERE name = $2`, org, name); err != nil {
+	secret, err := apitokens.Create(orgctx.With(context.Background(), id), x.d.DB, name, canWrite)
+	if err != nil {
 		x.t.Fatal(err)
 	}
 	return secret
@@ -437,7 +443,7 @@ func TestOneOrgCannotAttachToAnothersRecords(t *testing.T) {
 		path string
 		form url.Values
 	}{
-		"expense on their client":     {"/expenses", f("date", "2026-04-02", "vendor", "V", "category", mine.category, "amount", "1.00", "client_id", theirs.client)},
+		"expense on their client":     {"/expenses", f("date", "2026-04-02", "vendor", "V", "category", mine.category, "amount", "1.00", "client", theirs.client)},
 		"expense in their category":   {"/expenses", f("date", "2026-04-02", "vendor", "V", "category", theirs.category, "amount", "1.00")},
 		"expense in category by name": {"/expenses", f("date", "2026-04-02", "vendor", "V", "category", theirs.categoryName, "amount", "1.00")},
 		"time on their client":        {"/time", f("client_id", theirs.client, "date", "2026-02-03", "duration", "1:00")},
@@ -445,9 +451,9 @@ func TestOneOrgCannotAttachToAnothersRecords(t *testing.T) {
 		"timer on their client":       {"/time/timer/start", f("client_id", theirs.client)},
 		"invoice for their client":    {"/invoices", f("client_id", theirs.client, "issued_on", "2026-01-02", "due_on", "2026-02-01")},
 		"invoice from their time":     {"/invoices/from-time", f("client_id", theirs.client, "client", theirs.client)},
-		"trip for their client":       {"/mileage", f("date", "2026-05-02", "miles", "1", "client_id", theirs.client)},
+		"trip for their client":       {"/mileage", f("date", "2026-05-02", "miles", "1", "client", theirs.client)},
 		"rule in their category":      {"/recurring", f("vendor", "V", "category", theirs.category, "amount", "1.00", "frequency", "monthly", "interval", "1", "start", "2027-01-01")},
-		"rule for their client":       {"/recurring", f("vendor", "V", "category", mine.category, "amount", "1.00", "frequency", "monthly", "interval", "1", "start", "2027-01-01", "client_id", theirs.client)},
+		"rule for their client":       {"/recurring", f("vendor", "V", "category", mine.category, "amount", "1.00", "frequency", "monthly", "interval", "1", "start", "2027-01-01", "client", theirs.client)},
 		"project for their client":    {"/clients/" + theirs.client + "/projects", f("name", "Mine")},
 		"payment on their invoice":    {"/invoices/" + theirs.invoice + "/payments", f("amount", "1.00", "paid_on", "2026-03-02")},
 		"move my expense to theirs":   {"/expenses/" + mine.expense, f("date", "2026-04-02", "vendor", "V", "category", theirs.category, "amount", "1.00")},
@@ -596,7 +602,10 @@ func TestAnAPITokenIsLimitedToItsOrg(t *testing.T) {
 		if c.sameAsUnknown && theirs != nothing {
 			t.Errorf("%s: org B's id says %q, an unknown id says %q", c.tool, theirs, nothing)
 		}
-		if c.sameAsUnknown && !strings.Contains(strings.ToLower(theirs), "not found") {
+		// The pickers' own wording for an id that is not in the org.
+		if c.sameAsUnknown && !slices.ContainsFunc([]string{"not found", "no such category", "choose a client"}, func(w string) bool {
+			return strings.Contains(strings.ToLower(theirs), w)
+		}) {
 			t.Errorf("%s: error %q, want not found", c.tool, theirs)
 		}
 	}

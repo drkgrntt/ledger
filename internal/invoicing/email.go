@@ -17,6 +17,7 @@ import (
 	"ledger/internal/apperr"
 	"ledger/internal/mail"
 	"ledger/internal/money"
+	"ledger/internal/orgctx"
 	"ledger/internal/settings"
 )
 
@@ -94,6 +95,10 @@ func Send(ctx context.Context, db *sql.DB, sender mail.Sender, id uuid.UUID, now
 	// the mark. The slow steps have their own timeouts.
 	ctx = context.WithoutCancel(ctx)
 	accepted := false
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	err = inTx(ctx, db, func(tx *sql.Tx) error {
 		if err := lockForSend(ctx, tx, id); err != nil {
 			return err
@@ -114,7 +119,7 @@ func Send(ctx context.Context, db *sql.DB, sender mail.Sender, id uuid.UUID, now
 		}
 		accepted = true
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE invoices SET status = 'sent', sent_at = $2 WHERE id = $1`, id, now); err != nil {
+			`UPDATE invoices SET status = 'sent', sent_at = $2 WHERE id = $1 AND org_id = $3`, id, now, org); err != nil {
 			return fmt.Errorf("mark sent: %w", err)
 		}
 		return nil
@@ -131,9 +136,13 @@ func Send(ctx context.Context, db *sql.DB, sender mail.Sender, id uuid.UUID, now
 func lockForSend(ctx context.Context, tx *sql.Tx, id uuid.UUID) error {
 	var status string
 	var imported bool
-	err := tx.QueryRowContext(ctx, `
-		SELECT status, source IS NOT NULL FROM invoices WHERE id = $1 FOR UPDATE NOWAIT`,
-		id).Scan(&status, &imported)
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
+	err = tx.QueryRowContext(ctx, `
+		SELECT status, source IS NOT NULL FROM invoices WHERE id = $1 AND org_id = $2 FOR UPDATE NOWAIT`,
+		id, org).Scan(&status, &imported)
 	var pgErr *pgconn.PgError
 	switch {
 	case errors.Is(err, sql.ErrNoRows):

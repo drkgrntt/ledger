@@ -1,7 +1,6 @@
 package clients_test
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -29,7 +28,8 @@ func notFound(t *testing.T, what string, err error) {
 
 func TestClientWrites(t *testing.T) {
 	t.Parallel()
-	ctx, db := context.Background(), testutil.NewDB(t)
+	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 
 	for what, in := range map[string]clients.Input{
 		"no name":    {Name: "  "},
@@ -79,7 +79,8 @@ func TestClientWrites(t *testing.T) {
 
 func TestProjects(t *testing.T) {
 	t.Parallel()
-	ctx, db := context.Background(), testutil.NewDB(t)
+	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	c, err := clients.Create(ctx, db, clients.Input{Name: "Acme"})
 	if err != nil {
 		t.Fatal(err)

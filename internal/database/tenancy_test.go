@@ -202,7 +202,7 @@ func TestWhatWasGlobalIsNowPerOrg(t *testing.T) {
 		"mileage rate date": {`INSERT INTO mileage_rates (org_id, effective_from, cents_per_mile) VALUES ($1, '2026-01-01', 70)`, func(o string) []any { return []any{o} }},
 		"imported client":   {`INSERT INTO clients (org_id, name, source, external_id) VALUES ($1, 'X', 'import', '7')`, func(o string) []any { return []any{o} }},
 		"invoice number": {`INSERT INTO invoices (org_id, client_id, number, issued_on, due_on)
-			SELECT $1, id, '1001', '2026-01-01', '2026-01-31' FROM clients WHERE org_id = $1`, func(o string) []any { return []any{o} }},
+			SELECT $1, id, '1001', '2026-01-01', '2026-01-31' FROM clients WHERE org_id = $1 AND name = 'Client'`, func(o string) []any { return []any{o} }},
 	} {
 		for _, org := range []string{a, b} {
 			if _, err := db.Exec(c.q, c.args(org)...); err != nil {
@@ -253,7 +253,7 @@ func TestARowCannotPointAtAnotherOrgsRow(t *testing.T) {
 		p := map[string]string{"org": org}
 		p["client"] = mustOne(t, db, `INSERT INTO clients (org_id, name) VALUES ($1, 'C') RETURNING id`, org)
 		p["invoice"] = mustOne(t, db, `INSERT INTO invoices (org_id, client_id, number, issued_on, due_on)
-			VALUES ($1, $2, 'N-' || $1::text, '2026-01-01', '2026-01-31') RETURNING id`, org, p["client"])
+			VALUES ($1, $2, 'N-' || $1::uuid::text, '2026-01-01', '2026-01-31') RETURNING id`, org, p["client"])
 		p["category"] = mustOne(t, db, `INSERT INTO categories (org_id, name) VALUES ($1, 'Cat') RETURNING id`, org)
 		p["vendor"] = mustOne(t, db, `INSERT INTO vendors (org_id, name) VALUES ($1, 'Ven') RETURNING id`, org)
 		p["expense"] = mustOne(t, db, `INSERT INTO expenses (org_id, spent_on, amount_cents) VALUES ($1, '2026-01-01', 100) RETURNING id`, org)

@@ -15,6 +15,7 @@ import (
 	"ledger/internal/apperr"
 	"ledger/internal/dates"
 	"ledger/internal/mileage"
+	"ledger/internal/orgctx"
 )
 
 const (
@@ -114,10 +115,14 @@ func PnL(ctx context.Context, db *sql.DB, r Range) (ProfitAndLoss, error) {
 // collected counts every payment, so an imported void invoice that still has
 // one counts: the money was received.
 func collected(ctx context.Context, db *sql.DB, r Range) (int64, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return 0, err
+	}
 	var cents int64
-	err := db.QueryRowContext(ctx, `
-		SELECT COALESCE(SUM(amount_cents), 0)::bigint FROM payments WHERE paid_on BETWEEN $1 AND $2`,
-		r.From, r.To).Scan(&cents)
+	err = db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(amount_cents), 0)::bigint FROM payments WHERE org_id = $3 AND paid_on BETWEEN $1 AND $2`,
+		r.From, r.To, org).Scan(&cents)
 	if err != nil {
 		return 0, fmt.Errorf("sum payments: %w", err)
 	}
@@ -125,10 +130,14 @@ func collected(ctx context.Context, db *sql.DB, r Range) (int64, error) {
 }
 
 func otherIncome(ctx context.Context, db *sql.DB, r Range) (int64, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return 0, err
+	}
 	var cents int64
-	err := db.QueryRowContext(ctx, `
-		SELECT COALESCE(SUM(amount_cents), 0)::bigint FROM other_income WHERE received_on BETWEEN $1 AND $2`,
-		r.From, r.To).Scan(&cents)
+	err = db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(amount_cents), 0)::bigint FROM other_income WHERE org_id = $3 AND received_on BETWEEN $1 AND $2`,
+		r.From, r.To, org).Scan(&cents)
 	if err != nil {
 		return 0, fmt.Errorf("sum other income: %w", err)
 	}
@@ -136,12 +145,16 @@ func otherIncome(ctx context.Context, db *sql.DB, r Range) (int64, error) {
 }
 
 func byCategory(ctx context.Context, db *sql.DB, r Range) ([]CategoryTotal, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT c.id, COALESCE(c.name, ''), COALESCE(c.schedule_c_line, ''), SUM(e.amount_cents)::bigint
-		FROM expenses e LEFT JOIN categories c ON c.id = e.category_id
-		WHERE e.spent_on BETWEEN $1 AND $2
+		FROM expenses e LEFT JOIN categories c ON c.id = e.category_id AND c.org_id = e.org_id
+		WHERE e.org_id = $3 AND e.spent_on BETWEEN $1 AND $2
 		GROUP BY c.id
-		ORDER BY c.id IS NULL, lower(c.name), c.id`, r.From, r.To)
+		ORDER BY c.id IS NULL, lower(c.name), c.id`, r.From, r.To, org)
 	if err != nil {
 		return nil, fmt.Errorf("expenses by category: %w", err)
 	}
@@ -218,6 +231,10 @@ func Monthly(ctx context.Context, db *sql.DB, r Range) ([]MonthTotal, error) {
 	if err := r.Check(); err != nil {
 		return nil, err
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := db.QueryContext(ctx, `
 		WITH months AS (
 			SELECT generate_series(date_trunc('month', $1::date::timestamp), $2::date::timestamp,
@@ -225,20 +242,20 @@ func Monthly(ctx context.Context, db *sql.DB, r Range) ([]MonthTotal, error) {
 		), income AS (
 			SELECT month, SUM(cents) AS cents FROM (
 				SELECT date_trunc('month', paid_on::timestamp)::date AS month, amount_cents AS cents
-				FROM payments WHERE paid_on BETWEEN $1 AND $2
+				FROM payments WHERE org_id = $3 AND paid_on BETWEEN $1 AND $2
 				UNION ALL
 				SELECT date_trunc('month', received_on::timestamp)::date, amount_cents
-				FROM other_income WHERE received_on BETWEEN $1 AND $2
+				FROM other_income WHERE org_id = $3 AND received_on BETWEEN $1 AND $2
 			) received GROUP BY month
 		), spent AS (
 			SELECT date_trunc('month', spent_on::timestamp)::date AS month, SUM(amount_cents) AS cents
-			FROM expenses WHERE spent_on BETWEEN $1 AND $2 GROUP BY 1
+			FROM expenses WHERE org_id = $3 AND spent_on BETWEEN $1 AND $2 GROUP BY 1
 		)
 		SELECT m.month, COALESCE(i.cents, 0)::bigint, COALESCE(s.cents, 0)::bigint
 		FROM months m
 		LEFT JOIN income i USING (month)
 		LEFT JOIN spent s USING (month)
-		ORDER BY m.month`, r.From, r.To)
+		ORDER BY m.month`, r.From, r.To, org)
 	if err != nil {
 		return nil, fmt.Errorf("monthly totals: %w", err)
 	}
@@ -289,6 +306,10 @@ type Outstanding struct {
 // OpenInvoices lists sent invoices with a balance. Overdue means due before today.
 func OpenInvoices(ctx context.Context, db *sql.DB, today dates.Date) (Outstanding, error) {
 	var out Outstanding
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return out, err
+	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT i.id, i.number, c.name, i.issued_on, i.due_on, i.total_cents, p.paid,
 		       i.total_cents - p.paid, i.due_on < $1::date,
@@ -296,13 +317,13 @@ func OpenInvoices(ctx context.Context, db *sql.DB, today dates.Date) (Outstandin
 		       count(*) FILTER (WHERE i.due_on < $1::date) OVER (),
 		       COALESCE(SUM(i.total_cents - p.paid) FILTER (WHERE i.due_on < $1::date) OVER (), 0)::bigint
 		FROM invoices i
-		JOIN clients c ON c.id = i.client_id
+		JOIN clients c ON c.id = i.client_id AND c.org_id = i.org_id
 		CROSS JOIN LATERAL (
-			SELECT COALESCE(SUM(amount_cents), 0)::bigint AS paid FROM payments WHERE invoice_id = i.id
+			SELECT COALESCE(SUM(amount_cents), 0)::bigint AS paid FROM payments WHERE invoice_id = i.id AND org_id = i.org_id
 		) p
-		WHERE i.status = 'sent' AND p.paid < i.total_cents
+		WHERE i.org_id = $3 AND i.status = 'sent' AND p.paid < i.total_cents
 		ORDER BY i.due_on, i.number
-		LIMIT $2`, today, maxOpenInvoices)
+		LIMIT $2`, today, maxOpenInvoices, org)
 	if err != nil {
 		return out, fmt.Errorf("outstanding invoices: %w", err)
 	}
@@ -339,13 +360,17 @@ func HoursByClient(ctx context.Context, db *sql.DB, r Range) (Hours, error) {
 	if err := r.Check(); err != nil {
 		return out, err
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return out, err
+	}
 	rows, err := db.QueryContext(ctx, `
 		SELECT c.id, c.name, SUM(t.duration_seconds),
 		       COALESCE(SUM(t.duration_seconds) FILTER (WHERE t.billable), 0)
-		FROM time_entries t JOIN clients c ON c.id = t.client_id
-		WHERE t.started_at IS NULL AND t.work_date BETWEEN $1 AND $2
+		FROM time_entries t JOIN clients c ON c.id = t.client_id AND c.org_id = t.org_id
+		WHERE t.org_id = $3 AND t.started_at IS NULL AND t.work_date BETWEEN $1 AND $2
 		GROUP BY c.id
-		ORDER BY 3 DESC, lower(c.name), c.id`, r.From, r.To)
+		ORDER BY 3 DESC, lower(c.name), c.id`, r.From, r.To, org)
 	if err != nil {
 		return out, fmt.Errorf("hours by client: %w", err)
 	}
@@ -372,13 +397,17 @@ type Unbilled struct {
 // UnbilledTime sums it.
 func UnbilledTime(ctx context.Context, db *sql.DB) (Unbilled, error) {
 	var u Unbilled
-	err := db.QueryRowContext(ctx, `
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return u, err
+	}
+	err = db.QueryRowContext(ctx, `
 		SELECT COALESCE(SUM(t.duration_seconds), 0),
 		       COALESCE(SUM(ROUND(t.duration_seconds::numeric * COALESCE(p.rate_cents, c.default_rate_cents) / 3600)), 0)::bigint
 		FROM time_entries t
-		JOIN clients c ON c.id = t.client_id
-		LEFT JOIN projects p ON p.id = t.project_id
-		WHERE t.billable AND t.started_at IS NULL AND t.invoice_line_id IS NULL`).
+		JOIN clients c ON c.id = t.client_id AND c.org_id = t.org_id
+		LEFT JOIN projects p ON p.id = t.project_id AND p.org_id = t.org_id
+		WHERE t.org_id = $1 AND t.billable AND t.started_at IS NULL AND t.invoice_line_id IS NULL`, org).
 		Scan(&u.Seconds, &u.AmountCents)
 	if err != nil {
 		return u, fmt.Errorf("unbilled time: %w", err)
@@ -406,11 +435,15 @@ func Figures(ctx context.Context, db *sql.DB, year int) (YearFigures, error) {
 		return f, apperr.Invalid("Enter a year, such as 2026.")
 	}
 	r := Year(year)
-	err := db.QueryRowContext(ctx, `
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return f, err
+	}
+	err = db.QueryRowContext(ctx, `
 		SELECT (SELECT COALESCE(SUM(total_cents), 0)::bigint FROM invoices
-		        WHERE status = 'sent' AND issued_on BETWEEN $1 AND $2),
-		       (SELECT COALESCE(SUM(miles), 0)::numeric(20, 2)::text FROM trips WHERE driven_on BETWEEN $1 AND $2)`,
-		r.From, r.To).Scan(&f.InvoicedCents, &f.Miles)
+		        WHERE org_id = $3 AND status = 'sent' AND issued_on BETWEEN $1 AND $2),
+		       (SELECT COALESCE(SUM(miles), 0)::numeric(20, 2)::text FROM trips WHERE org_id = $3 AND driven_on BETWEEN $1 AND $2)`,
+		r.From, r.To, org).Scan(&f.InvoicedCents, &f.Miles)
 	if err != nil {
 		return f, fmt.Errorf("year figures: %w", err)
 	}

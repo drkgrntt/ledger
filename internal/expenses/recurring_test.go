@@ -13,6 +13,7 @@ import (
 	"ledger/internal/apperr"
 	"ledger/internal/dates"
 	. "ledger/internal/expenses"
+	"ledger/internal/testutil"
 )
 
 func rule(cat uuid.UUID) RuleInput {
@@ -42,6 +43,7 @@ func spent(t *testing.T, db *sql.DB) []string {
 
 func generate(t *testing.T, db *sql.DB, today string) int {
 	t.Helper()
+	ctx := testutil.ContextOf(t, db)
 	n, err := Generate(ctx, db, day(today))
 	if err != nil {
 		t.Fatal(err)
@@ -51,6 +53,7 @@ func generate(t *testing.T, db *sql.DB, today string) int {
 
 func nextOn(t *testing.T, db *sql.DB, id uuid.UUID) string {
 	t.Helper()
+	ctx := testutil.ContextOf(t, db)
 	r, err := GetRule(ctx, db, id)
 	if err != nil {
 		t.Fatal(err)
@@ -83,6 +86,7 @@ func TestOccurrence(t *testing.T) {
 func TestRuleValidation(t *testing.T) {
 	t.Parallel()
 	db, cat := setup(t)
+	ctx := testutil.ContextOf(t, db)
 	for name, change := range map[string]func(*RuleInput){
 		"frequency":      func(in *RuleInput) { in.Frequency = "daily" },
 		"interval 0":     func(in *RuleInput) { in.Interval = 0 },
@@ -119,6 +123,7 @@ func TestRuleValidation(t *testing.T) {
 func TestGenerate(t *testing.T) {
 	t.Parallel()
 	db, cat := setup(t)
+	ctx := testutil.ContextOf(t, db)
 	in := rule(cat)
 	in.ClientID = addClient(t, db, "Bob")
 	id, err := CreateRule(ctx, db, in)
@@ -182,6 +187,7 @@ func TestGenerate(t *testing.T) {
 func TestGenerateConcurrently(t *testing.T) {
 	t.Parallel()
 	db, cat := setup(t)
+	ctx := testutil.ContextOf(t, db)
 	in := rule(cat)
 	in.Frequency, in.Anchor = Weekly, day("2026-01-01")
 	if _, err := CreateRule(ctx, db, in); err != nil {
@@ -210,6 +216,7 @@ func TestGenerateConcurrently(t *testing.T) {
 func TestGenerateStopsAndCaps(t *testing.T) {
 	t.Parallel()
 	db, cat := setup(t)
+	ctx := testutil.ContextOf(t, db)
 	in := rule(cat)
 	in.EndsOn = day("2026-02-28")
 	ended, err := CreateRule(ctx, db, in)
@@ -256,6 +263,7 @@ func TestGenerateStopsAndCaps(t *testing.T) {
 func TestGenerateOneFailureDoesNotStopOthers(t *testing.T) {
 	t.Parallel()
 	db, cat := setup(t)
+	ctx := testutil.ContextOf(t, db)
 	bad := rule(cat)
 	bad.Note, bad.Anchor = "boom", day("2026-01-01")
 	badID, err := CreateRule(ctx, db, bad)
@@ -285,6 +293,7 @@ func TestGenerateOneFailureDoesNotStopOthers(t *testing.T) {
 func TestUpdateRuleSchedule(t *testing.T) {
 	t.Parallel()
 	db, cat := setup(t)
+	ctx := testutil.ContextOf(t, db)
 	id, err := CreateRule(ctx, db, rule(cat))
 	if err != nil {
 		t.Fatal(err)
@@ -335,6 +344,7 @@ func TestUpdateRuleSchedule(t *testing.T) {
 func TestUpdateRuleCorrectsStartDate(t *testing.T) {
 	t.Parallel()
 	db, cat := setup(t)
+	ctx := testutil.ContextOf(t, db)
 	in := rule(cat)
 	in.Anchor = day("2027-12-01")
 	id, err := CreateRule(ctx, db, in)

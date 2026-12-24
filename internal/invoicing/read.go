@@ -11,19 +11,21 @@ import (
 
 	"ledger/internal/apperr"
 	"ledger/internal/dates"
+	"ledger/internal/orgctx"
 )
 
 const pageSize = 50
 
+// Joins name the org from both sides: the SQL lint counts one filter per table.
 const selectInvoice = `
 	SELECT i.id, i.client_id, c.name, i.number, i.status, i.issued_on, i.due_on,
 		i.subtotal_cents, i.tax_cents, i.total_cents, p.paid, i.notes, i.sent_at,
 		COALESCE(i.source, '')
 	FROM invoices i
-	JOIN clients c ON c.id = i.client_id
+	JOIN clients c ON c.id = i.client_id AND c.org_id = i.org_id AND i.org_id = c.org_id
 	CROSS JOIN LATERAL (
 		SELECT COALESCE(SUM(amount_cents), 0)::bigint AS paid
-		FROM payments WHERE invoice_id = i.id
+		FROM payments WHERE invoice_id = i.id AND org_id = i.org_id
 	) p`
 
 func scanInvoice(row interface{ Scan(...any) error }) (Invoice, error) {
@@ -42,10 +44,14 @@ type querier interface {
 const maxRows = 5000
 
 func loadLines(ctx context.Context, q querier, invoiceID uuid.UUID) ([]Line, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := q.QueryContext(ctx, `
 		SELECT id, description, quantity::text, unit_cents, amount_cents, tax_name, tax_rate::text
-		FROM invoice_lines WHERE invoice_id = $1
-		ORDER BY position, created_at, id LIMIT $2`, invoiceID, maxRows)
+		FROM invoice_lines WHERE invoice_id = $1 AND org_id = $3
+		ORDER BY position, created_at, id LIMIT $2`, invoiceID, maxRows, org)
 	if err != nil {
 		return nil, fmt.Errorf("list lines: %w", err)
 	}
@@ -63,10 +69,14 @@ func loadLines(ctx context.Context, q querier, invoiceID uuid.UUID) ([]Line, err
 }
 
 func loadPayments(ctx context.Context, q querier, invoiceID uuid.UUID) ([]Payment, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := q.QueryContext(ctx, `
 		SELECT id, amount_cents, paid_on, method, note
-		FROM payments WHERE invoice_id = $1
-		ORDER BY paid_on, created_at, id LIMIT $2`, invoiceID, maxRows)
+		FROM payments WHERE invoice_id = $1 AND org_id = $3
+		ORDER BY paid_on, created_at, id LIMIT $2`, invoiceID, maxRows, org)
 	if err != nil {
 		return nil, fmt.Errorf("list payments: %w", err)
 	}
@@ -84,7 +94,11 @@ func loadPayments(ctx context.Context, q querier, invoiceID uuid.UUID) ([]Paymen
 
 // Get returns one invoice with its lines and payments.
 func Get(ctx context.Context, db *sql.DB, id uuid.UUID) (Invoice, error) {
-	v, err := scanInvoice(db.QueryRowContext(ctx, selectInvoice+` WHERE i.id = $1`, id))
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return Invoice{}, err
+	}
+	v, err := scanInvoice(db.QueryRowContext(ctx, selectInvoice+` WHERE i.id = $1 AND i.org_id = $2`, id, org))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Invoice{}, apperr.ErrNotFound
 	}
@@ -136,8 +150,12 @@ func List(ctx context.Context, db *sql.DB, now time.Time, f Filter) (Page, error
 	if !ok {
 		return Page{}, apperr.Invalid("Unknown status filter.")
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return Page{}, err
+	}
 	var zone string
-	if err := db.QueryRowContext(ctx, `SELECT timezone FROM business_settings`).Scan(&zone); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT timezone FROM business_settings WHERE org_id = $1`, org).Scan(&zone); err != nil {
 		return Page{}, fmt.Errorf("get timezone: %w", err)
 	}
 	loc, err := time.LoadLocation(zone)
@@ -148,10 +166,10 @@ func List(ctx context.Context, db *sql.DB, now time.Time, f Filter) (Page, error
 
 	client := uuid.NullUUID{UUID: f.ClientID, Valid: f.ClientID != uuid.Nil}
 	rows, err := db.QueryContext(ctx, selectInvoice+`
-		WHERE ($1::uuid IS NULL OR i.client_id = $1) AND $2::date IS NOT NULL AND `+where+`
+		WHERE i.org_id = $5 AND ($1::uuid IS NULL OR i.client_id = $1) AND $2::date IS NOT NULL AND `+where+`
 		ORDER BY i.issued_on DESC, i.number DESC
 		LIMIT $3 OFFSET $4`,
-		client, out.Today, pageSize+1, (out.Number-1)*pageSize)
+		client, out.Today, pageSize+1, (out.Number-1)*pageSize, org)
 	if err != nil {
 		return Page{}, fmt.Errorf("list invoices: %w", err)
 	}
@@ -173,10 +191,10 @@ func List(ctx context.Context, db *sql.DB, now time.Time, f Filter) (Page, error
 	err = db.QueryRowContext(ctx, `
 		SELECT COALESCE(SUM(GREATEST(i.total_cents - COALESCE(p.paid, 0), 0)), 0)::bigint
 		FROM invoices i
-		LEFT JOIN (SELECT invoice_id, SUM(amount_cents) AS paid FROM payments GROUP BY invoice_id) p
+		LEFT JOIN (SELECT invoice_id, SUM(amount_cents) AS paid FROM payments WHERE org_id = $2 GROUP BY invoice_id) p
 			ON p.invoice_id = i.id
-		WHERE i.status = 'sent' AND ($1::uuid IS NULL OR i.client_id = $1)`,
-		client).Scan(&out.OutstandingCents)
+		WHERE i.org_id = $2 AND i.status = 'sent' AND ($1::uuid IS NULL OR i.client_id = $1)`,
+		client, org).Scan(&out.OutstandingCents)
 	if err != nil {
 		return Page{}, fmt.Errorf("sum outstanding: %w", err)
 	}

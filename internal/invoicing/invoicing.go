@@ -20,6 +20,7 @@ import (
 	"ledger/internal/apperr"
 	"ledger/internal/dates"
 	"ledger/internal/money"
+	"ledger/internal/orgctx"
 )
 
 // Stored statuses.
@@ -254,8 +255,12 @@ func inTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
 }
 
 func requireClient(ctx context.Context, tx *sql.Tx, id uuid.UUID) error {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	var ok bool
-	if err := tx.QueryRowContext(ctx, `SELECT true FROM clients WHERE id = $1`, id).Scan(&ok); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT true FROM clients WHERE id = $1 AND org_id = $2`, id, org).Scan(&ok); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return apperr.ErrNotFound
 		}
@@ -267,10 +272,14 @@ func requireClient(ctx context.Context, tx *sql.Tx, id uuid.UUID) error {
 // insertDraft allocates the next free number and inserts an empty draft. The
 // settings row stays locked until the transaction ends.
 func insertDraft(ctx context.Context, tx *sql.Tx, now time.Time, in Input) (uuid.UUID, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
 	var next int64
 	var zone string
-	err := tx.QueryRowContext(ctx,
-		`SELECT next_invoice_number, timezone FROM business_settings FOR UPDATE`).Scan(&next, &zone)
+	err = tx.QueryRowContext(ctx,
+		`SELECT next_invoice_number, timezone FROM business_settings WHERE org_id = $1 FOR UPDATE`, org).Scan(&next, &zone)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("lock settings: %w", err)
 	}
@@ -291,7 +300,7 @@ func insertDraft(ctx context.Context, tx *sql.Tx, now time.Time, in Input) (uuid
 		number = fmt.Sprintf("%07d", next)
 		var taken bool
 		if err := tx.QueryRowContext(ctx,
-			`SELECT EXISTS (SELECT 1 FROM invoices WHERE number = $1)`, number).Scan(&taken); err != nil {
+			`SELECT EXISTS (SELECT 1 FROM invoices WHERE number = $1 AND org_id = $2)`, number, org).Scan(&taken); err != nil {
 			return uuid.Nil, fmt.Errorf("check number: %w", err)
 		}
 		next++
@@ -299,15 +308,15 @@ func insertDraft(ctx context.Context, tx *sql.Tx, now time.Time, in Input) (uuid
 			break
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE business_settings SET next_invoice_number = $1`, next); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE business_settings SET next_invoice_number = $1 WHERE org_id = $2`, next, org); err != nil {
 		return uuid.Nil, fmt.Errorf("advance number: %w", err)
 	}
 
 	var id uuid.UUID
 	err = tx.QueryRowContext(ctx, `
-		INSERT INTO invoices (client_id, number, issued_on, due_on, notes)
-		VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-		in.ClientID, number, in.IssuedOn, in.DueOn, in.Notes).Scan(&id)
+		INSERT INTO invoices (org_id, client_id, number, issued_on, due_on, notes)
+		VALUES ($6, $1, $2, $3, $4, $5) RETURNING id`,
+		in.ClientID, number, in.IssuedOn, in.DueOn, in.Notes, org).Scan(&id)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("insert invoice: %w", err)
 	}
@@ -315,12 +324,16 @@ func insertDraft(ctx context.Context, tx *sql.Tx, now time.Time, in Input) (uuid
 }
 
 func insertLine(ctx context.Context, tx *sql.Tx, invoiceID uuid.UUID, position int, l computed) (uuid.UUID, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
 	var id uuid.UUID
-	err := tx.QueryRowContext(ctx, `
+	err = tx.QueryRowContext(ctx, `
 		INSERT INTO invoice_lines
-			(invoice_id, description, quantity, unit_cents, amount_cents, tax_name, tax_rate, position)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-		invoiceID, l.Description, l.Quantity, l.UnitCents, l.amount, l.TaxName, l.TaxRate, position).Scan(&id)
+			(org_id, invoice_id, description, quantity, unit_cents, amount_cents, tax_name, tax_rate, position)
+		VALUES ($9, $1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+		invoiceID, l.Description, l.Quantity, l.UnitCents, l.amount, l.TaxName, l.TaxRate, position, org).Scan(&id)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("insert line: %w", err)
 	}
@@ -328,10 +341,14 @@ func insertLine(ctx context.Context, tx *sql.Tx, invoiceID uuid.UUID, position i
 }
 
 func setTotals(ctx context.Context, tx *sql.Tx, id uuid.UUID, t totals) error {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	// source IS NULL is a backstop: imported totals are never recalculated.
-	_, err := tx.ExecContext(ctx, `
+	_, err = tx.ExecContext(ctx, `
 		UPDATE invoices SET subtotal_cents = $2, tax_cents = $3, total_cents = $4
-		WHERE id = $1 AND source IS NULL`, id, t.subtotal, t.tax, t.total)
+		WHERE id = $1 AND org_id = $5 AND source IS NULL`, id, t.subtotal, t.tax, t.total, org)
 	if err != nil {
 		return fmt.Errorf("save totals: %w", err)
 	}
@@ -376,9 +393,13 @@ type locked struct {
 // lockInvoice holds the invoice row for the rest of the transaction.
 func lockInvoice(ctx context.Context, tx *sql.Tx, id uuid.UUID) (locked, error) {
 	var v locked
-	err := tx.QueryRowContext(ctx, `
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return v, err
+	}
+	err = tx.QueryRowContext(ctx, `
 		SELECT status, client_id, total_cents, source IS NOT NULL
-		FROM invoices WHERE id = $1 FOR UPDATE`, id).Scan(&v.status, &v.clientID, &v.total, &v.imported)
+		FROM invoices WHERE id = $1 AND org_id = $2 FOR UPDATE`, id, org).Scan(&v.status, &v.clientID, &v.total, &v.imported)
 	if errors.Is(err, sql.ErrNoRows) {
 		return v, apperr.ErrNotFound
 	}
@@ -399,7 +420,11 @@ func (v locked) requireEditable() error {
 }
 
 func lineIDs(ctx context.Context, tx *sql.Tx, invoiceID uuid.UUID) (map[uuid.UUID]bool, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM invoice_lines WHERE invoice_id = $1`, invoiceID)
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM invoice_lines WHERE invoice_id = $1 AND org_id = $2`, invoiceID, org)
 	if err != nil {
 		return nil, fmt.Errorf("list lines: %w", err)
 	}
@@ -428,6 +453,10 @@ func Update(ctx context.Context, db *sql.DB, now time.Time, id uuid.UUID, in Inp
 	if in, err = prepare(in, dates.Of(now)); err != nil {
 		return err
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	return inTx(ctx, db, func(tx *sql.Tx) error {
 		v, err := lockInvoice(ctx, tx, id)
 		if err != nil {
@@ -443,8 +472,8 @@ func Update(ctx context.Context, db *sql.DB, now time.Time, id uuid.UUID, in Inp
 			var linked bool
 			err := tx.QueryRowContext(ctx, `
 				SELECT EXISTS (SELECT 1 FROM time_entries t
-					JOIN invoice_lines l ON l.id = t.invoice_line_id
-					WHERE l.invoice_id = $1)`, id).Scan(&linked)
+					JOIN invoice_lines l ON l.id = t.invoice_line_id AND l.org_id = t.org_id
+					WHERE l.invoice_id = $1 AND t.org_id = $2)`, id, org).Scan(&linked)
 			if err != nil {
 				return fmt.Errorf("check linked time: %w", err)
 			}
@@ -472,21 +501,21 @@ func Update(ctx context.Context, db *sql.DB, now time.Time, id uuid.UUID, in Inp
 			_, err := tx.ExecContext(ctx, `
 				UPDATE invoice_lines SET description = $2, quantity = $3, unit_cents = $4,
 					amount_cents = $5, tax_name = $6, tax_rate = $7, position = $8
-				WHERE id = $1`,
-				l.ID, l.Description, l.Quantity, l.UnitCents, l.amount, l.TaxName, l.TaxRate, i)
+				WHERE id = $1 AND org_id = $9`,
+				l.ID, l.Description, l.Quantity, l.UnitCents, l.amount, l.TaxName, l.TaxRate, i, org)
 			if err != nil {
 				return fmt.Errorf("update line: %w", err)
 			}
 		}
 		for lineID := range old {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM invoice_lines WHERE id = $1`, lineID); err != nil {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM invoice_lines WHERE id = $1 AND org_id = $2`, lineID, org); err != nil {
 				return fmt.Errorf("delete line: %w", err)
 			}
 		}
 
 		_, err = tx.ExecContext(ctx, `
-			UPDATE invoices SET client_id = $2, issued_on = $3, due_on = $4, notes = $5 WHERE id = $1`,
-			id, in.ClientID, in.IssuedOn, in.DueOn, in.Notes)
+			UPDATE invoices SET client_id = $2, issued_on = $3, due_on = $4, notes = $5 WHERE id = $1 AND org_id = $6`,
+			id, in.ClientID, in.IssuedOn, in.DueOn, in.Notes, org)
 		if err != nil {
 			return fmt.Errorf("update invoice: %w", err)
 		}
@@ -496,6 +525,10 @@ func Update(ctx context.Context, db *sql.DB, now time.Time, id uuid.UUID, in Inp
 
 // Delete removes a draft and releases its time. The number is not reused.
 func Delete(ctx context.Context, db *sql.DB, id uuid.UUID) error {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	return inTx(ctx, db, func(tx *sql.Tx) error {
 		v, err := lockInvoice(ctx, tx, id)
 		if err != nil {
@@ -505,7 +538,7 @@ func Delete(ctx context.Context, db *sql.DB, id uuid.UUID) error {
 			return err
 		}
 		// Lines cascade, and the time entries' foreign key sets itself NULL.
-		if _, err := tx.ExecContext(ctx, `DELETE FROM invoices WHERE id = $1`, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM invoices WHERE id = $1 AND org_id = $2`, id, org); err != nil {
 			return fmt.Errorf("delete invoice: %w", err)
 		}
 		return nil
@@ -514,6 +547,10 @@ func Delete(ctx context.Context, db *sql.DB, id uuid.UUID) error {
 
 // MarkSent moves a draft to sent without emailing it. See Send.
 func MarkSent(ctx context.Context, db *sql.DB, id uuid.UUID, now time.Time) error {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	return inTx(ctx, db, func(tx *sql.Tx) error {
 		v, err := lockInvoice(ctx, tx, id)
 		if err != nil {
@@ -530,7 +567,7 @@ func MarkSent(ctx context.Context, db *sql.DB, id uuid.UUID, now time.Time) erro
 			return apperr.Invalid("Add a line before sending.")
 		}
 		_, err = tx.ExecContext(ctx,
-			`UPDATE invoices SET status = 'sent', sent_at = $2 WHERE id = $1`, id, now)
+			`UPDATE invoices SET status = 'sent', sent_at = $2 WHERE id = $1 AND org_id = $3`, id, now, org)
 		if err != nil {
 			return fmt.Errorf("mark sent: %w", err)
 		}
@@ -540,6 +577,10 @@ func MarkSent(ctx context.Context, db *sql.DB, id uuid.UUID, now time.Time) erro
 
 // Void cancels an invoice for good and releases its time.
 func Void(ctx context.Context, db *sql.DB, id uuid.UUID) error {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	return inTx(ctx, db, func(tx *sql.Tx) error {
 		v, err := lockInvoice(ctx, tx, id)
 		if err != nil {
@@ -550,18 +591,18 @@ func Void(ctx context.Context, db *sql.DB, id uuid.UUID) error {
 		}
 		var paid bool
 		if err := tx.QueryRowContext(ctx,
-			`SELECT EXISTS (SELECT 1 FROM payments WHERE invoice_id = $1)`, id).Scan(&paid); err != nil {
+			`SELECT EXISTS (SELECT 1 FROM payments WHERE invoice_id = $1 AND org_id = $2)`, id, org).Scan(&paid); err != nil {
 			return fmt.Errorf("check payments: %w", err)
 		}
 		if paid {
 			return apperr.Invalid("Delete the payments before voiding this invoice.")
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE invoices SET status = 'void' WHERE id = $1`, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE invoices SET status = 'void' WHERE id = $1 AND org_id = $2`, id, org); err != nil {
 			return fmt.Errorf("void invoice: %w", err)
 		}
 		_, err = tx.ExecContext(ctx, `
 			UPDATE time_entries SET invoice_line_id = NULL
-			WHERE invoice_line_id IN (SELECT id FROM invoice_lines WHERE invoice_id = $1)`, id)
+			WHERE org_id = $2 AND invoice_line_id IN (SELECT id FROM invoice_lines WHERE invoice_id = $1 AND org_id = $2)`, id, org)
 		if err != nil {
 			return fmt.Errorf("release time: %w", err)
 		}

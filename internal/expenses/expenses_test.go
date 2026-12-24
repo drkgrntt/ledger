@@ -2,7 +2,6 @@ package expenses_test
 
 import (
 	"bytes"
-	"context"
 	"database/sql"
 	"errors"
 	"slices"
@@ -15,10 +14,9 @@ import (
 	"ledger/internal/apperr"
 	"ledger/internal/dates"
 	. "ledger/internal/expenses"
+	"ledger/internal/orgctx"
 	"ledger/internal/testutil"
 )
-
-var ctx = context.Background()
 
 func day(s string) dates.Date {
 	d, err := dates.Parse(s)
@@ -31,6 +29,7 @@ func day(s string) dates.Date {
 func setup(t *testing.T) (*sql.DB, uuid.UUID) {
 	t.Helper()
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	cat, err := CreateCategory(ctx, db, CategoryInput{Name: "Software", ScheduleCLine: "18"})
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +40,11 @@ func setup(t *testing.T) (*sql.DB, uuid.UUID) {
 func addClient(t *testing.T, db *sql.DB, name string) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
-	if err := db.QueryRow(`INSERT INTO clients (name) VALUES ($1) RETURNING id`, name).Scan(&id); err != nil {
+	org, err := orgctx.From(testutil.ContextOf(t, db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`INSERT INTO clients (org_id, name) VALUES ($2, $1) RETURNING id`, name, org).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -69,6 +72,7 @@ func count(t *testing.T, db *sql.DB, table string) (n int) {
 func TestExpenseValidation(t *testing.T) {
 	t.Parallel()
 	db, cat := setup(t)
+	ctx := testutil.ContextOf(t, db)
 	cases := map[string]func(*Input){
 		"no date":          func(in *Input) { in.SpentOn = dates.Date{} },
 		"year typo":        func(in *Input) { in.SpentOn = dates.New(206, 1, 1) },
@@ -107,6 +111,7 @@ func TestExpenseValidation(t *testing.T) {
 func TestExpenseCRUDAndVendors(t *testing.T) {
 	t.Parallel()
 	db, cat := setup(t)
+	ctx := testutil.ContextOf(t, db)
 	client := addClient(t, db, "Bob")
 	in := valid(cat)
 	in.ClientID, in.Vendor = client, "  Acme   Co "
@@ -170,6 +175,7 @@ func TestExpenseCRUDAndVendors(t *testing.T) {
 func TestExpenseList(t *testing.T) {
 	t.Parallel()
 	db, cat := setup(t)
+	ctx := testutil.ContextOf(t, db)
 	other, err := CreateCategory(ctx, db, CategoryInput{Name: "Travel"})
 	if err != nil {
 		t.Fatal(err)
@@ -235,6 +241,7 @@ func TestExpenseList(t *testing.T) {
 func TestCategories(t *testing.T) {
 	t.Parallel()
 	db, cat := setup(t)
+	ctx := testutil.ContextOf(t, db)
 	_, err := CreateCategory(ctx, db, CategoryInput{Name: " "})
 	wantInvalid(t, "empty", err)
 	_, err = CreateCategory(ctx, db, CategoryInput{Name: "SOFTWARE"})
@@ -278,6 +285,7 @@ var pdf = []byte("%PDF-1.7\nhello")
 func TestReceipts(t *testing.T) {
 	t.Parallel()
 	db, cat := setup(t)
+	ctx := testutil.ContextOf(t, db)
 	id, err := Create(ctx, db, valid(cat))
 	if err != nil {
 		t.Fatal(err)

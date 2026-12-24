@@ -57,7 +57,8 @@ func connect(t *testing.T, endpoint, token string) (*sdk.ClientSession, error) {
 
 func newToken(t *testing.T, d deps.Deps, canWrite bool) string {
 	t.Helper()
-	secret, err := apitokens.Create(context.Background(), d.DB, "test", canWrite)
+	ensureOwner(t, d)
+	secret, err := apitokens.Create(testOrg(t, d), d.DB, "test", canWrite)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +114,7 @@ var writeTools = []string{"log_time", "create_expense", "update_expense", "log_t
 
 func TestMCPTools(t *testing.T) {
 	app, d := newApp(t)
-	ctx := context.Background()
+	ctx := testOrg(t, d)
 	client, err := clients.Create(ctx, d.DB, clients.Input{Name: "Acme", DefaultRateCents: 10000})
 	if err != nil {
 		t.Fatal(err)
@@ -249,7 +250,7 @@ func TestMCPTools(t *testing.T) {
 
 func TestMCPUpdateExpense(t *testing.T) {
 	app, d := newApp(t)
-	ctx := context.Background()
+	ctx := testOrg(t, d)
 	client, err := clients.Create(ctx, d.DB, clients.Input{Name: "Acme", DefaultRateCents: 10000})
 	if err != nil {
 		t.Fatal(err)
@@ -320,7 +321,7 @@ func TestMCPUpdateExpense(t *testing.T) {
 
 func TestMCPReadOnlyToken(t *testing.T) {
 	app, d := newApp(t)
-	client, err := clients.Create(context.Background(), d.DB, clients.Input{Name: "Acme"})
+	client, err := clients.Create(testOrg(t, d), d.DB, clients.Input{Name: "Acme"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,6 +468,7 @@ func TestTokenSettingsPage(t *testing.T) {
 
 func TestMCPProfitAndLoss(t *testing.T) {
 	app, d := newApp(t)
+	seedInTestOrg(t, d)
 	for _, q := range []string{
 		`INSERT INTO expenses (spent_on, amount_cents) VALUES ('2025-12-31', 700), ('2025-06-01', 300), ('2026-01-01', 9999)`,
 		`INSERT INTO other_income (received_on, amount_cents) VALUES ('2025-07-01', 250), ('2026-02-01', 9999)`,
@@ -492,7 +494,7 @@ func TestMCPProfitAndLoss(t *testing.T) {
 
 func TestMCPAdminTools(t *testing.T) {
 	app, d := newApp(t)
-	ctx := context.Background()
+	ctx := testOrg(t, d)
 	s, err := connect(t, listen(t, app), newToken(t, d, true))
 	if err != nil {
 		t.Fatal(err)

@@ -1,4 +1,4 @@
-// Package settings reads and writes the single business_settings row.
+// Package settings reads and writes the org's business_settings row.
 package settings
 
 import (
@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"ledger/internal/apperr"
+	"ledger/internal/orgctx"
 )
 
 // Settings is the business profile.
@@ -30,12 +31,16 @@ type Store struct{ db *sql.DB }
 
 func New(db *sql.DB) *Store { return &Store{db} }
 
-// Get returns the settings row.
+// Get returns the org's settings row.
 func (s *Store) Get(ctx context.Context) (Settings, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return Settings{}, err
+	}
 	var v Settings
-	err := s.db.QueryRowContext(ctx, `
+	err = s.db.QueryRowContext(ctx, `
 		SELECT name, address, email, next_invoice_number, payment_instructions, timezone, cutover_at
-		FROM business_settings`).Scan(
+		FROM business_settings WHERE org_id = $1`, org).Scan(
 		&v.Name, &v.Address, &v.Email, &v.NextInvoiceNumber, &v.PaymentInstructions, &v.Timezone, &v.CutoverAt)
 	if err != nil {
 		return Settings{}, fmt.Errorf("get settings: %w", err)
@@ -76,12 +81,16 @@ func (s *Store) Update(ctx context.Context, v Settings) error {
 			return apperr.Invalid("Enter a valid email address.")
 		}
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	res, err := s.db.ExecContext(ctx, `
 		UPDATE business_settings
 		SET name = $1, address = $2, email = $3, next_invoice_number = $4,
 		    payment_instructions = $5, timezone = $6
-		WHERE next_invoice_number <= $4`,
-		v.Name, v.Address, v.Email, v.NextInvoiceNumber, v.PaymentInstructions, v.Timezone)
+		WHERE org_id = $7 AND next_invoice_number <= $4`,
+		v.Name, v.Address, v.Email, v.NextInvoiceNumber, v.PaymentInstructions, v.Timezone, org)
 	if err != nil {
 		return fmt.Errorf("update settings: %w", err)
 	}

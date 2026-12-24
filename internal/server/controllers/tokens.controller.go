@@ -5,12 +5,17 @@ import (
 
 	"ledger/internal/apitokens"
 	"ledger/internal/apperr"
+	"ledger/internal/server/middleware"
 	"ledger/internal/views"
 )
 
 func init() {
 	Register(func(app fiber.Router, d Deps) {
 		const base = "/settings/tokens"
+
+		// API tokens decide who can reach the org's data, so only an owner
+		// manages them.
+		app.Use(base, middleware.RequireOwner(d))
 
 		// page renders the list; data carries the form or a just-made token.
 		page := func(c *fiber.Ctx, data views.TokensData) error {

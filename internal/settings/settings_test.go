@@ -1,7 +1,6 @@
 package settings_test
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -11,8 +10,9 @@ import (
 )
 
 func TestGetUpdate(t *testing.T) {
-	ctx := context.Background()
-	s := settings.New(testutil.NewDB(t))
+	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
+	s := settings.New(db)
 
 	v, err := s.Get(ctx)
 	if err != nil || v.Timezone != "America/Chicago" || v.NextInvoiceNumber != 1 || v.CutoverAt != nil {
@@ -48,8 +48,9 @@ func TestGetUpdate(t *testing.T) {
 }
 
 func TestUpdateValidation(t *testing.T) {
-	ctx := context.Background()
-	s := settings.New(testutil.NewDB(t))
+	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
+	s := settings.New(db)
 	v, err := s.Get(ctx)
 	if err != nil {
 		t.Fatal(err)

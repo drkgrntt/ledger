@@ -1,13 +1,19 @@
 package views
 
+import "ledger/internal/orgctx"
+
 templ Settings() {
 	@Layout("Settings", "/settings") {
 		@PageHeader("Settings")
 		<ul class="link-list">
-			<li><a href="/settings/business">Business</a></li>
+			if orgctx.IsOwner(ctx) {
+				<li><a href="/settings/business">Business</a></li>
+			}
 			<li><a href="/settings/categories">Categories</a></li>
 			<li><a href="/settings/mileage-rates">Mileage rates</a></li>
-			<li><a href="/settings/tokens">API tokens</a></li>
+			if orgctx.IsOwner(ctx) {
+				<li><a href="/settings/tokens">API tokens</a></li>
+			}
 			<li><a href="/settings/export">Export</a></li>
 		</ul>
 	}

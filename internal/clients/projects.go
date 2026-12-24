@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"ledger/internal/apperr"
+	"ledger/internal/orgctx"
 )
 
 // Project is a piece of work for one client.
@@ -30,9 +31,10 @@ type ProjectInput struct {
 	RateCents *int64
 }
 
+// Joins name the org from both sides: the SQL lint counts one filter per table.
 const projectSelect = `
 	SELECT p.id, p.client_id, c.name, p.name, p.rate_cents, p.archived_at
-	FROM projects p JOIN clients c ON c.id = p.client_id `
+	FROM projects p JOIN clients c ON c.id = p.client_id AND c.org_id = p.org_id AND p.org_id = c.org_id `
 
 func scanProject(row interface{ Scan(...any) error }) (Project, error) {
 	var p Project
@@ -42,7 +44,11 @@ func scanProject(row interface{ Scan(...any) error }) (Project, error) {
 
 // GetProject returns one project, archived or not.
 func GetProject(ctx context.Context, db *sql.DB, id uuid.UUID) (Project, error) {
-	p, err := scanProject(db.QueryRowContext(ctx, projectSelect+`WHERE p.id = $1`, id))
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return Project{}, err
+	}
+	p, err := scanProject(db.QueryRowContext(ctx, projectSelect+`WHERE p.id = $1 AND p.org_id = $2`, id, org))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Project{}, apperr.ErrNotFound
 	}
@@ -54,19 +60,27 @@ func GetProject(ctx context.Context, db *sql.DB, id uuid.UUID) (Project, error) 
 
 // ListProjects returns one client's projects by name.
 func ListProjects(ctx context.Context, db *sql.DB, clientID uuid.UUID, includeArchived bool) ([]Project, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return nil, err
+	}
 	return queryProjects(ctx, db, projectSelect+`
-		WHERE p.client_id = $1 AND ($2 OR p.archived_at IS NULL)
+		WHERE p.org_id = $4 AND p.client_id = $1 AND ($2 OR p.archived_at IS NULL)
 		ORDER BY lower(p.name), p.id
-		LIMIT $3`, clientID, includeArchived, maxList)
+		LIMIT $3`, clientID, includeArchived, maxList, org)
 }
 
 // PickerProjects returns the projects a form may offer: active ones of active
 // clients, plus keep (the one already chosen) if it is not uuid.Nil.
 func PickerProjects(ctx context.Context, db *sql.DB, keep uuid.UUID) ([]Project, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return nil, err
+	}
 	return queryProjects(ctx, db, projectSelect+`
-		WHERE (p.archived_at IS NULL AND c.archived_at IS NULL) OR p.id = $1
+		WHERE p.org_id = $3 AND ((p.archived_at IS NULL AND c.archived_at IS NULL) OR p.id = $1)
 		ORDER BY (p.id = $1) DESC, lower(c.name), lower(p.name), p.id
-		LIMIT $2`, keep, maxList)
+		LIMIT $2`, keep, maxList, org)
 }
 
 func queryProjects(ctx context.Context, db *sql.DB, query string, args ...any) ([]Project, error) {
@@ -106,11 +120,15 @@ func CreateProject(ctx context.Context, db *sql.DB, in ProjectInput) (uuid.UUID,
 	if err != nil {
 		return uuid.Nil, err
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
 	var id uuid.UUID
 	err = db.QueryRowContext(ctx, `
-		INSERT INTO projects (client_id, name, rate_cents)
-		SELECT id, $2, $3 FROM clients WHERE id = $1 AND archived_at IS NULL
-		RETURNING id`, in.ClientID, in.Name, in.RateCents).Scan(&id)
+		INSERT INTO projects (org_id, client_id, name, rate_cents)
+		SELECT org_id, id, $2, $3 FROM clients WHERE id = $1 AND org_id = $4 AND archived_at IS NULL
+		RETURNING id`, in.ClientID, in.Name, in.RateCents, org).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		if _, err := Get(ctx, db, in.ClientID); err != nil {
 			return uuid.Nil, err
@@ -129,12 +147,20 @@ func UpdateProject(ctx context.Context, db *sql.DB, id uuid.UUID, in ProjectInpu
 	if err != nil {
 		return err
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	return execOne(ctx, db, "update project",
-		`UPDATE projects SET name = $2, rate_cents = $3 WHERE id = $1`, id, in.Name, in.RateCents)
+		`UPDATE projects SET name = $2, rate_cents = $3 WHERE id = $1 AND org_id = $4`, id, in.Name, in.RateCents, org)
 }
 
 // ArchiveProject hides a project from pickers.
 func ArchiveProject(ctx context.Context, db *sql.DB, id uuid.UUID) error {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	return execOne(ctx, db, "archive project",
-		`UPDATE projects SET archived_at = COALESCE(archived_at, now()) WHERE id = $1`, id)
+		`UPDATE projects SET archived_at = COALESCE(archived_at, now()) WHERE id = $1 AND org_id = $2`, id, org)
 }

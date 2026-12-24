@@ -12,6 +12,7 @@ import (
 	"ledger/internal/apperr"
 	"ledger/internal/dates"
 	"ledger/internal/importer"
+	"ledger/internal/orgctx"
 )
 
 // maxImportSeconds is a sanity bound: 100 days in one entry is a typo.
@@ -46,6 +47,14 @@ func Import(ctx context.Context, db importer.DBTX, in ImportInput, source, exter
 	case source == "" || externalID == "":
 		return uuid.Nil, 0, apperr.Invalid("An imported time entry needs a source and an id.")
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return uuid.Nil, 0, err
+	}
+	user, err := orgctx.UserFrom(ctx)
+	if err != nil {
+		return uuid.Nil, 0, err
+	}
 	one := func(query string, args ...any) (uuid.NullUUID, error) {
 		var id uuid.UUID
 		err := db.QueryRowContext(ctx, query, args...).Scan(&id)
@@ -54,29 +63,30 @@ func Import(ctx context.Context, db importer.DBTX, in ImportInput, source, exter
 		}
 		return uuid.NullUUID{UUID: id, Valid: true}, err
 	}
-	client, err := one(`SELECT id FROM clients WHERE source = $1 AND external_id = $2`, source, in.ClientExternalID)
+	client, err := one(`SELECT id FROM clients WHERE org_id = $3 AND source = $1 AND external_id = $2`, source, in.ClientExternalID, org)
 	if err != nil {
 		return uuid.Nil, 0, fmt.Errorf("find client: %w", err)
 	}
 	var project, line uuid.NullUUID
 	if in.ProjectExternalID != "" {
-		if project, err = one(`SELECT id FROM projects WHERE source = $1 AND external_id = $2`, source, in.ProjectExternalID); err != nil {
+		if project, err = one(`SELECT id FROM projects WHERE org_id = $3 AND source = $1 AND external_id = $2`, source, in.ProjectExternalID, org); err != nil {
 			return uuid.Nil, 0, fmt.Errorf("find project: %w", err)
 		}
 	}
 	if in.InvoiceExternalID != "" {
 		line, err = one(`
-			SELECT l.id FROM invoice_lines l JOIN invoices i ON i.id = l.invoice_id
-			WHERE i.source = $1 AND i.external_id = $2 AND l.position = $3`, source, in.InvoiceExternalID, in.LinePosition)
+			SELECT l.id FROM invoice_lines l JOIN invoices i ON i.id = l.invoice_id AND i.org_id = l.org_id
+			WHERE i.org_id = $4 AND l.org_id = $4 AND i.source = $1 AND i.external_id = $2 AND l.position = $3`,
+			source, in.InvoiceExternalID, in.LinePosition, org)
 		if err != nil {
 			return uuid.Nil, 0, fmt.Errorf("find invoice line: %w", err)
 		}
 	}
 	id, out, err := importer.Upsert(ctx, db, "time_entries", source, externalID, `
 		INSERT INTO time_entries (client_id, project_id, work_date, duration_seconds, note, billable,
-		                          invoice_line_id, source, external_id, source_data)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
-		ON CONFLICT (source, external_id) DO UPDATE
+		                          invoice_line_id, source, external_id, source_data, org_id, user_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12)
+		ON CONFLICT (org_id, source, external_id) DO UPDATE
 		SET client_id = excluded.client_id, project_id = excluded.project_id, work_date = excluded.work_date,
 		    duration_seconds = excluded.duration_seconds, note = excluded.note, billable = excluded.billable,
 		    invoice_line_id = excluded.invoice_line_id, source_data = excluded.source_data
@@ -87,7 +97,7 @@ func Import(ctx context.Context, db importer.DBTX, in ImportInput, source, exter
 		       excluded.duration_seconds, excluded.note, excluded.billable,
 		       excluded.invoice_line_id, excluded.source_data)
 		RETURNING id, (xmax = 0)`,
-		client, project, in.WorkDate, in.DurationSeconds, in.Note, in.Billable, line, source, externalID, importer.JSON(raw))
+		client, project, in.WorkDate, in.DurationSeconds, in.Note, in.Billable, line, source, externalID, importer.JSON(raw), org, user)
 	if err != nil {
 		return uuid.Nil, 0, fmt.Errorf("import time entry: %w", err)
 	}

@@ -28,6 +28,7 @@ const (
 type Session struct {
 	ID        uuid.UUID
 	UserID    uuid.UUID
+	OrgID     uuid.UUID // the org the session is working in now
 	TokenHash string
 	RotatedAt time.Time
 }
@@ -46,15 +47,19 @@ func newToken() (token, hash string, err error) {
 	return token, hashToken(token), nil
 }
 
-// CreateSession signs the user in and returns the token for their cookie.
-func (s *Service) CreateSession(ctx context.Context, userID uuid.UUID, now time.Time) (string, error) {
+// CreateSession signs the user in to an org and returns the token for their
+// cookie. The user must belong to the org.
+func (s *Service) CreateSession(ctx context.Context, userID, orgID uuid.UUID, now time.Time) (string, error) {
 	token, hash, err := newToken()
 	if err != nil {
 		return "", err
 	}
+	if _, err := s.RoleIn(ctx, userID, orgID); err != nil {
+		return "", err
+	}
 	_, err = s.db.ExecContext(ctx, `
-		INSERT INTO sessions (user_id, token_hash, rotated_at, expires_at)
-		VALUES ($1, $2, $3, $4)`, userID, hash, now, now.Add(SessionLifetime))
+		INSERT INTO sessions (user_id, org_id, token_hash, rotated_at, expires_at)
+		VALUES ($1, $2, $3, $4, $5)`, userID, orgID, hash, now, now.Add(SessionLifetime))
 	if err != nil {
 		return "", fmt.Errorf("create session: %w", err)
 	}
@@ -69,10 +74,11 @@ func (s *Service) FindSession(ctx context.Context, token string, now time.Time) 
 	}
 	var v Session
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, user_id, token_hash, rotated_at FROM sessions
+		SELECT id, user_id, org_id, token_hash, rotated_at FROM sessions
 		WHERE expires_at > $2
-		  AND (token_hash = $1 OR (previous_token_hash = $1 AND previous_valid_until > $2))`,
-		hashToken(token), now).Scan(&v.ID, &v.UserID, &v.TokenHash, &v.RotatedAt)
+		  AND (token_hash = $1 OR (previous_token_hash = $1 AND previous_valid_until > $2))
+		  AND EXISTS (SELECT 1 FROM memberships m WHERE m.user_id = sessions.user_id AND m.org_id = sessions.org_id)`,
+		hashToken(token), now).Scan(&v.ID, &v.UserID, &v.OrgID, &v.TokenHash, &v.RotatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrNoSession
 	}
@@ -120,11 +126,45 @@ func (s *Service) DeleteSession(ctx context.Context, token string) error {
 	return err
 }
 
-// PruneSessions removes expired sessions.
+// PruneSessions removes expired sessions, one org at a time.
 func (s *Service) PruneSessions(ctx context.Context, now time.Time) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at <= $1`, now)
+	var total int64
+	err := s.eachOrg(ctx, func(org uuid.UUID) error {
+		res, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE org_id = $1 AND expires_at <= $2`, org, now)
+		if err != nil {
+			return fmt.Errorf("prune sessions: %w", err)
+		}
+		n, err := res.RowsAffected()
+		total += n
+		return err
+	})
+	return total, err
+}
+
+// eachOrg runs fn once per org. Work that spans orgs goes through here, so each
+// statement still names one org (tenancy rule 9).
+func (s *Service) eachOrg(ctx context.Context, fn func(org uuid.UUID) error) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM orgs`)
 	if err != nil {
-		return 0, fmt.Errorf("prune sessions: %w", err)
+		return err
 	}
-	return res.RowsAffected()
+	var orgs []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		orgs = append(orgs, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, org := range orgs {
+		if err := fn(org); err != nil {
+			return err
+		}
+	}
+	return nil
 }

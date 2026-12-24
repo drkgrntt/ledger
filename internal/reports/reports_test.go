@@ -3,7 +3,6 @@ package reports_test
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"database/sql"
 	"encoding/csv"
 	"errors"
@@ -18,12 +17,11 @@ import (
 	"ledger/internal/expenses"
 	"ledger/internal/invoicing"
 	"ledger/internal/mileage"
+	"ledger/internal/orgctx"
 	"ledger/internal/reports"
 	"ledger/internal/testutil"
 	"ledger/internal/timetracking"
 )
-
-var ctx = context.Background()
 
 // Two clients, a year of activity and rows just outside it on both sides.
 const fixtures = `
@@ -69,6 +67,7 @@ INSERT INTO other_income (received_on, amount_cents) VALUES
 func setup(t *testing.T) *sql.DB {
 	t.Helper()
 	db := testutil.NewDB(t)
+	testutil.OrgContext(t, db)
 	if _, err := db.Exec(fixtures); err != nil {
 		t.Fatal(err)
 	}
@@ -85,6 +84,7 @@ func must[T any](v T, err error) T {
 func TestYearReconcilesWithLists(t *testing.T) {
 	t.Parallel()
 	db := setup(t)
+	ctx := testutil.ContextOf(t, db)
 	r := reports.Year(2026)
 
 	p := must(reports.PnL(ctx, db, r))
@@ -145,6 +145,7 @@ func TestYearReconcilesWithLists(t *testing.T) {
 func TestOutstanding(t *testing.T) {
 	t.Parallel()
 	db := setup(t)
+	ctx := testutil.ContextOf(t, db)
 	// A1 is owed 100000-53000 and past due; A2 is due later; A3 is paid.
 	o := must(reports.OpenInvoices(ctx, db, dates.New(2026, 6, 1)))
 	if o.Count != 2 || o.OutstandingCents != 67000 || o.OverdueCount != 1 || o.OverdueCents != 47000 ||
@@ -164,6 +165,7 @@ func TestOutstanding(t *testing.T) {
 func TestEmptyAndBadRanges(t *testing.T) {
 	t.Parallel()
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	r := reports.Year(2020)
 	p := must(reports.PnL(ctx, db, r))
 	if p.IncomeCents != 0 || p.ExpenseCents != 0 || len(p.Categories) != 0 || p.Mileage.HasUnrated {
@@ -243,6 +245,14 @@ func TestExportCoversTheSchema(t *testing.T) {
 			t.Fatal(err)
 		}
 		n++
+		// The export is of one org: which org each row belongs to, the orgs and
+		// who is in them, and who logged each time entry stay out of it.
+		if column == "org_id" || table == "orgs" || table == "memberships" || table+"."+column == "time_entries.user_id" {
+			if slices.Contains(exported[table], column) {
+				t.Errorf("%s.%s: exported, but the export is of one org", table, column)
+			}
+			continue
+		}
 		if got := slices.Contains(exported[table], column); got == slices.Contains(excluded, table+"."+column) {
 			t.Errorf("%s.%s: exported = %v", table, column, got)
 		}
@@ -255,6 +265,7 @@ func TestExportCoversTheSchema(t *testing.T) {
 func TestExportTables(t *testing.T) {
 	t.Parallel()
 	db := setup(t)
+	ctx := testutil.ContextOf(t, db)
 	if _, err := db.Exec(`
 		INSERT INTO users (email, password_hash) VALUES ('a@b.co', 'SECRETHASH');
 		INSERT INTO api_tokens (name, token_hash) VALUES ('t', 'SECRETTOKEN');
@@ -262,12 +273,20 @@ func TestExportTables(t *testing.T) {
 			VALUES ('00000000-0000-0000-0000-0000000000e1', 'r.pdf', 'application/pdf', 'SECRETBYTES')`); err != nil {
 		t.Fatal(err)
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, table := range reports.ExportTables {
 		s, err := reports.OpenTable(ctx, db, table.Name)
 		out := export(t, s, err)
 		records := must(csv.NewReader(bytes.NewReader(out)).ReadAll())
 		var count int
-		if err := db.QueryRow("SELECT count(*) FROM " + table.Name).Scan(&count); err != nil {
+		inOrg := "SELECT count(*) FROM " + table.Name + " WHERE org_id = $1"
+		if table.Name == "users" {
+			inOrg = "SELECT count(*) FROM users WHERE id IN (SELECT user_id FROM memberships WHERE org_id = $1)"
+		}
+		if err := db.QueryRow(inOrg, org).Scan(&count); err != nil {
 			t.Fatal(err)
 		}
 		if len(records) != count+1 {
@@ -295,6 +314,7 @@ func TestExportTables(t *testing.T) {
 func TestExportReceipts(t *testing.T) {
 	t.Parallel()
 	db := setup(t)
+	ctx := testutil.ContextOf(t, db)
 	if _, err := db.Exec(`
 		INSERT INTO receipts (expense_id, filename, content_type, bytes) VALUES
 		('00000000-0000-0000-0000-0000000000e1', '../../etc/x.pdf', 'application/pdf', 'one'),

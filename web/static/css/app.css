@@ -217,3 +217,8 @@ tbody tr:last-child td { border-bottom: 0; }
 @media (max-width: 55.99rem) {
   .stack-list td.invoice-desc { min-width: 0; }
 }
+
+/* Org switcher in the top bar. */
+.org-menu { display: inline-flex; margin: 0; }
+.org-menu select { max-width: 12rem; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

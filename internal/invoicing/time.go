@@ -10,6 +10,7 @@ import (
 
 	"ledger/internal/apperr"
 	"ledger/internal/dates"
+	"ledger/internal/orgctx"
 )
 
 // DraftOptions are the optional fields of a draft made from time.
@@ -81,17 +82,21 @@ type timeGroup struct {
 // unbilled locks the matching entries and groups them by project and rate. A
 // concurrent call waits on the lock, then no longer sees entries we linked.
 func unbilled(ctx context.Context, tx *sql.Tx, clientID uuid.UUID, from, to dates.Date) ([]*timeGroup, error) {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := tx.QueryContext(ctx, `
 		SELECT t.id, t.project_id, COALESCE(p.name, ''),
 			COALESCE(p.rate_cents, c.default_rate_cents), t.duration_seconds
 		FROM time_entries t
-		JOIN clients c ON c.id = t.client_id
-		LEFT JOIN projects p ON p.id = t.project_id
-		WHERE t.client_id = $1 AND t.billable AND t.started_at IS NULL
+		JOIN clients c ON c.id = t.client_id AND c.org_id = t.org_id
+		LEFT JOIN projects p ON p.id = t.project_id AND p.org_id = t.org_id
+		WHERE t.org_id = $4 AND t.client_id = $1 AND t.billable AND t.started_at IS NULL
 			AND t.invoice_line_id IS NULL AND t.duration_seconds > 0
 			AND t.work_date BETWEEN $2 AND $3
 		ORDER BY lower(p.name) NULLS FIRST, t.project_id, t.work_date, t.id
-		FOR UPDATE OF t`, clientID, from, to)
+		FOR UPDATE OF t`, clientID, from, to, org)
 	if err != nil {
 		return nil, fmt.Errorf("find unbilled time: %w", err)
 	}
@@ -167,10 +172,14 @@ func billTime(ctx context.Context, tx *sql.Tx, invoiceID, clientID uuid.UUID, fr
 		return err
 	}
 
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
 	var position int
 	if err := tx.QueryRowContext(ctx,
-		`SELECT COALESCE(MAX(position) + 1, 0) FROM invoice_lines WHERE invoice_id = $1`,
-		invoiceID).Scan(&position); err != nil {
+		`SELECT COALESCE(MAX(position) + 1, 0) FROM invoice_lines WHERE invoice_id = $1 AND org_id = $2`,
+		invoiceID, org).Scan(&position); err != nil {
 		return fmt.Errorf("next position: %w", err)
 	}
 	for i, l := range lines[len(existing):] {
@@ -179,8 +188,8 @@ func billTime(ctx context.Context, tx *sql.Tx, invoiceID, clientID uuid.UUID, fr
 			return err
 		}
 		_, err = tx.ExecContext(ctx,
-			`UPDATE time_entries SET invoice_line_id = $1 WHERE id = ANY($2::uuid[])`,
-			lineID, idStrings(billed[i].entries))
+			`UPDATE time_entries SET invoice_line_id = $1 WHERE id = ANY($2::uuid[]) AND org_id = $3`,
+			lineID, idStrings(billed[i].entries), org)
 		if err != nil {
 			return fmt.Errorf("link time: %w", err)
 		}

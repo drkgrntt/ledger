@@ -7,6 +7,12 @@ notes go in `docs/PRIVATE.md` (gitignored).
 
 Built and deployed. Moving off FreshBooks is in progress.
 
+## Multi-tenant build (branch `multi-tenant`, not merged, not deployed)
+
+Plan: `docs/multi-tenant-plan.md`. Done on the branch: migrations 00003 to 00006 (orgs, memberships, `org_id`, backfill into one "Personal" org, `NOT NULL` and org-leading indexes, same-org foreign keys), `internal/orgctx`, every query scoped by org, org-aware sessions and API tokens, org switcher, owner-only business profile and tokens, per-user running timer, per-org invoice numbers and settings, per-org export and recurring-expense job, `createorg` and the new `createuser`, `cmd/import -org`. Tests: schema, SQL lint, cross-tenant routes and MCP, org switching, owner gate, migration up and down with data.
+
+Before deploy: the owner decides to merge and deploy; the migration runs on startup against production data, so take a backup first, check the org and membership counts and a P&L total after, and restore a real backup through the migrations first.
+
 ## Next
 
 - [ ] Spot-check old invoices, PDFs and reports

@@ -1,8 +1,41 @@
-# Multi-tenant plan (stage 1: scope, nothing built)
+# Multi-tenant plan
 
 Written 2026-12-22 on branch `multi-tenant`. Read-only survey of the code; no
 code or schema was changed. Numbers below were counted from the tree, not
 estimated. Items marked UNVERIFIED need a check before the build.
+
+## Decisions and build status (updated 2026-12-24)
+
+Decided by the owner: build multi-tenant (not the second copy below); one `role`
+column (`owner`, `member`) from day one, with one `RequireOwner` gate on the
+business profile, API tokens and members; equal access to records otherwise; the
+running timer is per person; many orgs per user with a switcher in the top bar;
+separate logins in pipeline and ledger; the 12 tenancy rules stay as written.
+
+Built on this branch (not merged, not deployed):
+
+- Migrations `00003` (tables, nullable `org_id`), `00004` (backfill into one
+  "Personal" org with every existing user as owner; time entries go to the
+  oldest user), `00005` (`NOT NULL`, `UNIQUE (org_id)` on settings instead of the
+  singleton, org-leading uniques and indexes, per-person running-timer index),
+  `00006` (composite foreign keys, so a row cannot point at another org's
+  record). The plan said one migration; the schema-change skill asks for the
+  backfill to be its own step.
+- `internal/orgctx` (fails closed), every domain query takes the org from it,
+  sessions carry the current org, API tokens belong to one org. Time logged over
+  MCP and by `cmd/import -org` goes to the org's oldest owner.
+- Per-org invoice numbers, business profile, export (static per-table queries)
+  and recurring-expense job (each org on its own timezone).
+- `createorg`, and `createuser` that only creates (`-join` and `-reset` are
+  separate). A password reset signs that account out and leaves the org's API
+  tokens.
+- Failed logins: 10 an hour per account and 500 across all.
+- Not built: a screen to manage members (use `createuser -join`), row-level
+  security.
+- Known gap: three links are plain foreign keys because Postgres 13 cannot
+  `SET NULL` one column of a composite key: `time_entries.invoice_line_id`,
+  `expenses.recurring_rule_id`, `recurring_runs.expense_id`. The code checks
+  their org.
 
 ## Why this exists
 

@@ -37,6 +37,7 @@ var goodEmail = invoicing.Email{To: "client@example.com", Subject: "Invoice", Me
 
 func emailSetup(t *testing.T) (*sql.DB, uuid.UUID) {
 	db := testutil.NewDB(t)
+	testutil.OrgContext(t, db)
 	exec(t, db, `UPDATE business_settings SET email = 'me@biz.example'`)
 	return db, create(t, db, newClient(t, db), line("Work", "1", 5000))
 }
@@ -44,6 +45,7 @@ func emailSetup(t *testing.T) (*sql.DB, uuid.UUID) {
 func TestSendInvoice(t *testing.T) {
 	t.Parallel()
 	db, id := emailSetup(t)
+	ctx := testutil.ContextOf(t, db)
 	f := &fakeSender{}
 	if err := invoicing.Send(ctx, db, f, id, now, goodEmail); err != nil {
 		t.Fatal(err)
@@ -70,6 +72,7 @@ func TestSendInvoice(t *testing.T) {
 func TestSendRefusals(t *testing.T) {
 	t.Parallel()
 	db, id := emailSetup(t)
+	ctx := testutil.ContextOf(t, db)
 	client := get(t, db, id).ClientID
 	empty := create(t, db, client)
 	zero := create(t, db, client, line("Free", "1", 0))
@@ -127,6 +130,7 @@ func TestSendRefusals(t *testing.T) {
 func TestSendFailureChangesNothing(t *testing.T) {
 	t.Parallel()
 	db, id := emailSetup(t)
+	ctx := testutil.ContextOf(t, db)
 	for err, want := range map[error]string{
 		errors.New("401 from provider"): "could not be sent",
 		context.DeadlineExceeded:        "may still arrive",
@@ -143,6 +147,7 @@ func TestSendFailureChangesNothing(t *testing.T) {
 func TestSendHoldsTheInvoice(t *testing.T) {
 	t.Parallel()
 	db, id := emailSetup(t)
+	ctx := testutil.ContextOf(t, db)
 	in := inputOf(get(t, db, id))
 	in.Lines[0].UnitCents = 9999
 

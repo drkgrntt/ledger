@@ -1,7 +1,6 @@
 package freshbooks
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -59,7 +58,7 @@ func TestParseMileageRejects(t *testing.T) {
 
 func TestImportMileageIdempotent(t *testing.T) {
 	db := testutil.NewDB(t)
-	ctx := context.Background()
+	ctx := testutil.OrgContext(t, db)
 	trips, err := ParseMileage(strings.NewReader(mileageCSV), time.UTC)
 	if err != nil {
 		t.Fatal(err)

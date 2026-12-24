@@ -7,11 +7,15 @@ import (
 	"github.com/gofiber/fiber/v2"
 
 	"ledger/internal/apperr"
+	"ledger/internal/server/middleware"
 	"ledger/internal/views"
 )
 
 func init() {
 	Register(func(app fiber.Router, d Deps) {
+		// The business profile is the org's, so only an owner changes it.
+		app.Use("/settings/business", middleware.RequireOwner(d))
+
 		app.Get("/settings/business", func(c *fiber.Ctx) error {
 			v, err := d.Settings.Get(c.UserContext())
 			if err != nil {

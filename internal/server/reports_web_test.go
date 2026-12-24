@@ -7,6 +7,7 @@ import (
 
 func TestReportPages(t *testing.T) {
 	app, d := newApp(t)
+	seedInTestOrg(t, d)
 	res, _ := do(t, app, "POST", "/login", opts{form: addUser(t, d)})
 	cookie := cookieFrom(res).Value
 	if _, err := d.DB.Exec(`

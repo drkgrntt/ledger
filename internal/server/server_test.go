@@ -2,6 +2,8 @@ package server_test
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +15,10 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
 
+	"ledger/internal/auth"
+	"ledger/internal/orgctx"
 	"ledger/internal/server"
 	"ledger/internal/server/deps"
 	"ledger/internal/server/middleware"
@@ -78,12 +83,87 @@ func cookieFrom(res *http.Response) *http.Cookie {
 	return nil
 }
 
-func addUser(t *testing.T, d deps.Deps) url.Values {
+// addLogin makes the account a@b.co with no org.
+func addLogin(t *testing.T, d deps.Deps) url.Values {
 	t.Helper()
-	if err := d.Auth.UpsertUser(context.Background(), "a@b.co", "password123"); err != nil {
+	if _, err := d.Auth.CreateUser(context.Background(), "a@b.co", "password123"); err != nil {
 		t.Fatal(err)
 	}
 	return url.Values{"email": {"a@b.co"}, "password": {"password123"}}
+}
+
+// addUser makes a@b.co the owner of a new org, and returns the login form. The
+// org is the one testOrg returns.
+func addUser(t *testing.T, d deps.Deps) url.Values {
+	t.Helper()
+	ctx := context.Background()
+	form := addLogin(t, d)
+	org := ensureOrg(t, d)
+	user, err := d.Auth.UserByEmail(ctx, "a@b.co")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Auth.AddMember(ctx, user, org, auth.RoleOwner); err != nil {
+		t.Fatal(err)
+	}
+	return form
+}
+
+// ensureOrg returns the test org, making it the first time.
+func ensureOrg(t *testing.T, d deps.Deps) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	err := d.DB.QueryRow(`SELECT id FROM orgs WHERE name = 'Test Org'`).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		id, err = d.Auth.CreateOrg(context.Background(), "Test Org")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// ensureOwner gives the test org an owner if it has none. MCP writes that need a
+// person (time) go to the org's oldest owner.
+func ensureOwner(t *testing.T, d deps.Deps) {
+	t.Helper()
+	ctx := context.Background()
+	org := ensureOrg(t, d)
+	if _, err := d.Auth.OldestOwner(ctx, org); err == nil {
+		return
+	}
+	user, err := d.Auth.CreateUser(ctx, "owner@test.co", "password123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Auth.AddMember(ctx, user, org, auth.RoleOwner); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seedInTestOrg lets a test seed rows with raw SQL that leaves out org_id: they
+// land in the test org. Only for tests that are not about tenancy.
+func seedInTestOrg(t *testing.T, d deps.Deps) {
+	t.Helper()
+	ensureOwner(t, d)
+	org := ensureOrg(t, d)
+	owner, err := d.Auth.OldestOwner(context.Background(), org)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.DefaultToOrg(t, d.DB, org, owner)
+}
+
+// testOrg is the test org as a context, for calling services directly. It works
+// as the org's first owner when there is one.
+func testOrg(t *testing.T, d deps.Deps) context.Context {
+	t.Helper()
+	org := ensureOrg(t, d)
+	ctx := orgctx.With(context.Background(), org)
+	if owner, err := d.Auth.OldestOwner(ctx, org); err == nil {
+		ctx = orgctx.WithUser(ctx, owner)
+	}
+	return ctx
 }
 
 var param = regexp.MustCompile(`:[^/.\-]+\??|\*|\+`)

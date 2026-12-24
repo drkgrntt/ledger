@@ -12,6 +12,7 @@ import (
 	"ledger/internal/apperr"
 	"ledger/internal/dates"
 	"ledger/internal/importer"
+	"ledger/internal/orgctx"
 )
 
 // refTables are the only tables resolve may read: the name goes into SQL.
@@ -27,9 +28,13 @@ func resolve(ctx context.Context, db importer.DBTX, table, source, externalID st
 	if !refTables[table] {
 		return uuid.Nil, fmt.Errorf("resolve: unknown table %q", table)
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
 	var id uuid.UUID
-	err := db.QueryRowContext(ctx, `SELECT id FROM `+table+` WHERE source = $1 AND external_id = $2`,
-		source, externalID).Scan(&id)
+	err = db.QueryRowContext(ctx, `SELECT id FROM `+table+` WHERE org_id = $3 AND source = $1 AND external_id = $2`,
+		source, externalID, org).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return uuid.Nil, fmt.Errorf("%s %q was not imported (needed by a record that refers to it)", table, externalID)
 	}
@@ -48,13 +53,17 @@ func ImportCategory(ctx context.Context, db importer.DBTX, name, source, externa
 	if source == "" || externalID == "" {
 		return uuid.Nil, 0, apperr.Invalid("An imported category needs a source and an id.")
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return uuid.Nil, 0, err
+	}
 	id, out, err := importer.Upsert(ctx, db, "categories", source, externalID, `
-		INSERT INTO categories (name, source, external_id, source_data)
-		VALUES ($1, $2, $3, $4::jsonb)
-		ON CONFLICT (source, external_id) DO UPDATE
+		INSERT INTO categories (name, source, external_id, source_data, org_id)
+		VALUES ($1, $2, $3, $4::jsonb, $5)
+		ON CONFLICT (org_id, source, external_id) DO UPDATE
 		SET name = excluded.name, source_data = excluded.source_data
 		WHERE (categories.name, categories.source_data) IS DISTINCT FROM (excluded.name, excluded.source_data)
-		RETURNING id, (xmax = 0)`, name, source, externalID, importer.JSON(raw))
+		RETURNING id, (xmax = 0)`, name, source, externalID, importer.JSON(raw), org)
 	if err != nil {
 		return uuid.Nil, 0, fmt.Errorf("import category: %w", err)
 	}
@@ -70,13 +79,17 @@ func ImportVendor(ctx context.Context, db importer.DBTX, name, source, externalI
 	if source == "" || externalID == "" {
 		return uuid.Nil, 0, apperr.Invalid("An imported vendor needs a source and an id.")
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return uuid.Nil, 0, err
+	}
 	id, out, err := importer.Upsert(ctx, db, "vendors", source, externalID, `
-		INSERT INTO vendors (name, source, external_id, source_data)
-		VALUES ($1, $2, $3, $4::jsonb)
-		ON CONFLICT (source, external_id) DO UPDATE
+		INSERT INTO vendors (name, source, external_id, source_data, org_id)
+		VALUES ($1, $2, $3, $4::jsonb, $5)
+		ON CONFLICT (org_id, source, external_id) DO UPDATE
 		SET name = excluded.name, source_data = excluded.source_data
 		WHERE (vendors.name, vendors.source_data) IS DISTINCT FROM (excluded.name, excluded.source_data)
-		RETURNING id, (xmax = 0)`, name, source, externalID, importer.JSON(raw))
+		RETURNING id, (xmax = 0)`, name, source, externalID, importer.JSON(raw), org)
 	if err != nil {
 		return uuid.Nil, 0, fmt.Errorf("import vendor: %w", err)
 	}
@@ -121,11 +134,15 @@ func ImportExpense(ctx context.Context, db importer.DBTX, in ImportInput, source
 	if err != nil {
 		return uuid.Nil, 0, err
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return uuid.Nil, 0, err
+	}
 	id, out, err := importer.Upsert(ctx, db, "expenses", source, externalID, `
 		INSERT INTO expenses (spent_on, vendor_id, category_id, client_id, amount_cents, tax_cents, note,
-		                      source, external_id, source_data)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
-		ON CONFLICT (source, external_id) DO UPDATE
+		                      source, external_id, source_data, org_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11)
+		ON CONFLICT (org_id, source, external_id) DO UPDATE
 		SET spent_on = excluded.spent_on, vendor_id = excluded.vendor_id, category_id = excluded.category_id,
 		    client_id = excluded.client_id, amount_cents = excluded.amount_cents, tax_cents = excluded.tax_cents,
 		    note = excluded.note, source_data = excluded.source_data
@@ -135,7 +152,7 @@ func ImportExpense(ctx context.Context, db importer.DBTX, in ImportInput, source
 		       excluded.amount_cents, excluded.tax_cents, excluded.note, excluded.source_data)
 		RETURNING id, (xmax = 0)`,
 		in.SpentOn, nullID(vendor), nullID(category), nullID(client), in.AmountCents, in.TaxCents, in.Note,
-		source, externalID, importer.JSON(raw))
+		source, externalID, importer.JSON(raw), org)
 	if err != nil {
 		return uuid.Nil, 0, fmt.Errorf("import expense: %w", err)
 	}
@@ -198,11 +215,15 @@ func ImportRule(ctx context.Context, db importer.DBTX, in ImportRuleInput, sourc
 	if err != nil {
 		return uuid.Nil, 0, err
 	}
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return uuid.Nil, 0, err
+	}
 	id, out, err := importer.Upsert(ctx, db, "recurring_rules", source, externalID, `
 		INSERT INTO recurring_rules (vendor_id, category_id, client_id, amount_cents, tax_cents, note, frequency,
-		                             interval_count, anchor_date, next_on, ends_on, active, source, external_id, source_data)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, false, $12, $13, $14::jsonb)
-		ON CONFLICT (source, external_id) DO UPDATE
+		                             interval_count, anchor_date, next_on, ends_on, active, source, external_id, source_data, org_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, false, $12, $13, $14::jsonb, $15)
+		ON CONFLICT (org_id, source, external_id) DO UPDATE
 		SET vendor_id = excluded.vendor_id, category_id = excluded.category_id, client_id = excluded.client_id,
 		    amount_cents = excluded.amount_cents, tax_cents = excluded.tax_cents, note = excluded.note,
 		    frequency = excluded.frequency, interval_count = excluded.interval_count,
@@ -218,15 +239,15 @@ func ImportRule(ctx context.Context, db importer.DBTX, in ImportRuleInput, sourc
 		       excluded.source_data)
 		RETURNING id, (xmax = 0)`,
 		nullID(vendor), nullID(category), nullID(client), in.AmountCents, in.TaxCents, in.Note, in.Frequency,
-		in.Interval, in.Anchor, next, in.EndsOn, source, externalID, importer.JSON(raw))
+		in.Interval, in.Anchor, next, in.EndsOn, source, externalID, importer.JSON(raw), org)
 	if err != nil {
 		return uuid.Nil, 0, fmt.Errorf("import recurring rule: %w", err)
 	}
 	if len(in.ExpenseExternalIDs) > 0 {
 		res, err := db.ExecContext(ctx, `
 			UPDATE expenses SET recurring_rule_id = $1
-			WHERE source = $2 AND external_id = ANY($3) AND recurring_rule_id IS DISTINCT FROM $1`,
-			id, source, in.ExpenseExternalIDs)
+			WHERE org_id = $4 AND source = $2 AND external_id = ANY($3) AND recurring_rule_id IS DISTINCT FROM $1`,
+			id, source, in.ExpenseExternalIDs, org)
 		if err != nil {
 			return uuid.Nil, 0, fmt.Errorf("link expenses to recurring rule: %w", err)
 		}

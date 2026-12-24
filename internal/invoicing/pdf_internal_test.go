@@ -2,7 +2,6 @@ package invoicing
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
 	"errors"
 	"regexp"
@@ -86,8 +85,8 @@ func TestRenderPaginates(t *testing.T) {
 }
 
 func TestPDF(t *testing.T) {
-	ctx := context.Background()
 	db := testutil.NewDB(t)
+	ctx := testutil.OrgContext(t, db)
 	var client uuid.UUID
 	if err := db.QueryRow(`INSERT INTO clients (name) VALUES ('Ünï') RETURNING id`).Scan(&client); err != nil {
 		t.Fatal(err)

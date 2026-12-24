@@ -12,6 +12,7 @@ import (
 
 	"ledger/internal/apitokens"
 	"ledger/internal/mcp"
+	"ledger/internal/orgctx"
 	"ledger/internal/server/deps"
 	"ledger/internal/server/middleware"
 )
@@ -45,12 +46,18 @@ func mountMCP(app *fiber.App, d deps.Deps, baseURL string) {
 		if err != nil {
 			return err
 		}
+		// A token belongs to one org. Time it logs is the org's oldest owner's,
+		// since a token is not a person.
+		owner, err := d.Auth.OldestOwner(c.UserContext(), token.OrgID)
+		if err != nil {
+			return err
+		}
 		return adaptor.HTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// The request's own context is fasthttp's, which is reused after the
 			// response, so give the SDK a plain one.
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
-			handler.ServeHTTP(w, r.WithContext(mcp.WithWrite(ctx, token.CanWrite)))
+			handler.ServeHTTP(w, r.WithContext(mcp.WithWrite(orgctx.WithUser(orgctx.With(ctx, token.OrgID), owner), token.CanWrite)))
 		}))(c)
 	}
 	app.Get(middleware.MCPPath, serve)
