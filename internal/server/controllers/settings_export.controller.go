@@ -11,6 +11,7 @@ import (
 
 	"ledger/internal/orgctx"
 	"ledger/internal/reports"
+	"ledger/internal/server/middleware"
 	"ledger/internal/views"
 )
 
@@ -19,6 +20,10 @@ const exportTimeout = 10 * time.Minute
 
 func init() {
 	Register(func(app fiber.Router, d Deps) {
+		// The export holds the whole org's books, its members' emails and its
+		// token names, so only an owner downloads it.
+		app.Use("/settings/export", middleware.RequireOwner(d))
+
 		app.Get("/settings/export", func(c *fiber.Ctx) error {
 			return Render(c, views.SettingsExport())
 		})

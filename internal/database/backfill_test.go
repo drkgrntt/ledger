@@ -147,3 +147,40 @@ func TestMigrationMakesNoOrgForAnEmptyDatabase(t *testing.T) {
 		t.Errorf("%d orgs in a new database (%v)", n, err)
 	}
 }
+
+// Rows in a table nobody thought of (here only a category) still get the
+// backfill, instead of leaving a NULL org_id that stops 00005.
+func TestMigrationBackfillsADatabaseWithOnlyLookupRows(t *testing.T) {
+	ctx := context.Background()
+	db := testutil.NewDB(t)
+	if err := database.MigrateTo(ctx, db, 2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO categories (name) VALUES ('Lonely')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.MigrateTo(ctx, db, 6); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	var orgs, inOrg int
+	if err := db.QueryRow(`SELECT (SELECT count(*) FROM orgs), (SELECT count(*) FROM categories WHERE org_id IN (SELECT id FROM orgs))`).Scan(&orgs, &inOrg); err != nil || orgs != 1 || inOrg != 1 {
+		t.Errorf("orgs=%d categories in the org=%d (%v)", orgs, inOrg, err)
+	}
+}
+
+// Rolling back once a second org exists would merge two businesses' books, so it
+// is refused and nothing changes.
+func TestRollbackIsRefusedOnceASecondOrgExists(t *testing.T) {
+	ctx := context.Background()
+	db := testutil.NewDB(t)
+	if _, err := db.Exec(`INSERT INTO orgs (name) VALUES ('One'), ('Two')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.MigrateTo(ctx, db, 2); err == nil {
+		t.Fatal("rollback with two orgs was allowed")
+	}
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM orgs`).Scan(&n); err != nil || n != 2 {
+		t.Errorf("orgs after the refused rollback: %d (%v)", n, err)
+	}
+}

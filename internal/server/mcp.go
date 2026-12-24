@@ -11,6 +11,7 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/adaptor"
 
 	"ledger/internal/apitokens"
+	"ledger/internal/auth"
 	"ledger/internal/mcp"
 	"ledger/internal/orgctx"
 	"ledger/internal/server/deps"
@@ -48,8 +49,9 @@ func mountMCP(app *fiber.App, d deps.Deps, baseURL string) {
 		}
 		// A token belongs to one org. Time it logs is the org's oldest owner's,
 		// since a token is not a person.
+		// An org with no owner can still be read; only tools that log time fail.
 		owner, err := d.Auth.OldestOwner(c.UserContext(), token.OrgID)
-		if err != nil {
+		if err != nil && !errors.Is(err, auth.ErrNotMember) {
 			return err
 		}
 		return adaptor.HTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -57,7 +59,11 @@ func mountMCP(app *fiber.App, d deps.Deps, baseURL string) {
 			// response, so give the SDK a plain one.
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
-			handler.ServeHTTP(w, r.WithContext(mcp.WithWrite(orgctx.WithUser(orgctx.With(ctx, token.OrgID), owner), token.CanWrite)))
+			ctx = orgctx.With(ctx, token.OrgID)
+			if err == nil {
+				ctx = orgctx.WithUser(ctx, owner)
+			}
+			handler.ServeHTTP(w, r.WithContext(mcp.WithWrite(ctx, token.CanWrite)))
 		}))(c)
 	}
 	app.Get(middleware.MCPPath, serve)

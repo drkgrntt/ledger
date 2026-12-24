@@ -123,12 +123,67 @@ func (s *Service) SetPassword(ctx context.Context, email, password string) error
 	if err != nil {
 		return fmt.Errorf("update user: %w", err)
 	}
-	if err := tx.Commit(); err != nil {
+	// Sessions are per org, so sign the account out of each org in turn. This is
+	// in the same transaction as the new password: both happen or neither does.
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM orgs`)
+	if err != nil {
 		return err
 	}
-	// Sessions are per org, so sign the account out of each org in turn.
-	return s.eachOrg(ctx, func(org uuid.UUID) error {
-		_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE org_id = $1 AND user_id = $2`, org, id)
+	var orgs []uuid.UUID
+	for rows.Next() {
+		var org uuid.UUID
+		if err := rows.Scan(&org); err != nil {
+			rows.Close()
+			return err
+		}
+		orgs = append(orgs, org)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
 		return err
-	})
+	}
+	for _, org := range orgs {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE org_id = $1 AND user_id = $2`, org, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// CreateUserInOrg makes an account and puts it in an org in one step, so a bad
+// org or role leaves no half-made account behind.
+func (s *Service) CreateUserInOrg(ctx context.Context, email, password string, org uuid.UUID, role string) (uuid.UUID, error) {
+	if role != RoleOwner && role != RoleMember {
+		return uuid.Nil, apperr.Invalid("A role is owner or member.")
+	}
+	email, hash, err := checkLogin(email, password)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	defer tx.Rollback()
+	var id uuid.UUID
+	err = tx.QueryRowContext(ctx,
+		`INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id`, email, string(hash)).Scan(&id)
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23505" {
+		return uuid.Nil, ErrUserExists
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("create user: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO memberships (user_id, org_id, role) VALUES ($1, $2, $3)`, id, org, role)
+	if errors.As(err, &pg) && pg.Code == "23503" {
+		return uuid.Nil, apperr.Invalid("That org does not exist.")
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("add member: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return uuid.Nil, err
+	}
+	return id, nil
 }

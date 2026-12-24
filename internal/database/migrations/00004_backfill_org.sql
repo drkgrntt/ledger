@@ -19,7 +19,17 @@ BEGIN
        OR EXISTS (SELECT 1 FROM trips)
        OR EXISTS (SELECT 1 FROM time_entries)
        OR EXISTS (SELECT 1 FROM other_income)
-       OR EXISTS (SELECT 1 FROM api_tokens) THEN
+       OR EXISTS (SELECT 1 FROM api_tokens)
+       OR EXISTS (SELECT 1 FROM projects)
+       OR EXISTS (SELECT 1 FROM invoice_lines)
+       OR EXISTS (SELECT 1 FROM payments)
+       OR EXISTS (SELECT 1 FROM categories)
+       OR EXISTS (SELECT 1 FROM vendors)
+       OR EXISTS (SELECT 1 FROM recurring_rules)
+       OR EXISTS (SELECT 1 FROM receipts)
+       OR EXISTS (SELECT 1 FROM recurring_runs)
+       OR EXISTS (SELECT 1 FROM mileage_rates)
+       OR EXISTS (SELECT 1 FROM sessions) THEN
         SELECT id INTO first_user FROM users ORDER BY created_at, id LIMIT 1;
         IF first_user IS NULL AND EXISTS (SELECT 1 FROM time_entries) THEN
             RAISE EXCEPTION 'time entries exist but there is no user to own them';

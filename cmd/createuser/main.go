@@ -85,14 +85,11 @@ func run(o options) error {
 		}
 		fmt.Println("Added to the org as", o.role+".")
 	default:
-		id, err := svc.CreateUser(ctx, o.email, password)
+		_, err := svc.CreateUserInOrg(ctx, o.email, password, org, o.role)
 		if errors.Is(err, auth.ErrUserExists) {
 			return errors.New("that email already has an account; use -join to add it to an org or -reset to change its password")
 		}
 		if err != nil {
-			return err
-		}
-		if err := svc.AddMember(ctx, id, org, o.role); err != nil {
 			return err
 		}
 		fmt.Println("Account created in the org as", o.role+".")

@@ -29,7 +29,9 @@ Built on this branch (not merged, not deployed):
 - `createorg`, and `createuser` that only creates (`-join` and `-reset` are
   separate). A password reset signs that account out and leaves the org's API
   tokens.
-- Failed logins: 10 an hour per account and 500 across all.
+- Failed logins: 10 an hour per address and account, 100 per account from anywhere, no cap across accounts (so nobody can block every login).
+- The last owner of an org cannot be demoted; the export is owner-only.
+- Rollback (00005 Down) is refused once a second org exists.
 - Not built: a screen to manage members (use `createuser -join`), row-level
   security.
 - Known gap: three links are plain foreign keys because Postgres 13 cannot

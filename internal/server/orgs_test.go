@@ -20,6 +20,9 @@ import (
 	"ledger/internal/orgctx"
 	"ledger/internal/otherincome"
 	"ledger/internal/reports"
+	"ledger/internal/server"
+	"ledger/internal/server/deps"
+	"ledger/internal/testutil"
 	"ledger/internal/timetracking"
 )
 
@@ -200,4 +203,165 @@ func TestOnlyAnOwnerManagesSettingsAndTokens(t *testing.T) {
 	}
 	// The rest of the org's records stay open to a member.
 	x.web.get("/clients/"+x.a.client, "Alpha")
+}
+
+// The last owner cannot be demoted, so an org never ends up with nobody who can
+// manage it or act for its API tokens. A second owner makes the demotion fine.
+func TestTheLastOwnerCannotBeDemoted(t *testing.T) {
+	_, d := newApp(t)
+	ctx := context.Background()
+	org, _ := d.Auth.CreateOrg(ctx, "Solo Org")
+	one, err := d.Auth.CreateUser(ctx, "one@b.co", "password123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, _ := d.Auth.CreateUser(ctx, "two@b.co", "password123")
+	if err := d.Auth.AddMember(ctx, one, org, auth.RoleOwner); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Auth.AddMember(ctx, one, org, auth.RoleMember); err == nil {
+		t.Fatal("the only owner was demoted")
+	}
+	if role, _ := d.Auth.RoleIn(ctx, one, org); role != auth.RoleOwner {
+		t.Errorf("role after the refused demotion: %q", role)
+	}
+	// A member being made a member again, or an owner added, is fine.
+	if err := d.Auth.AddMember(ctx, two, org, auth.RoleMember); err != nil {
+		t.Fatalf("adding a member: %v", err)
+	}
+	if err := d.Auth.AddMember(ctx, two, org, auth.RoleOwner); err != nil {
+		t.Fatalf("promoting: %v", err)
+	}
+	if err := d.Auth.AddMember(ctx, one, org, auth.RoleMember); err != nil {
+		t.Errorf("demoting one of two owners: %v", err)
+	}
+	// Now two is the last owner.
+	if err := d.Auth.AddMember(ctx, two, org, auth.RoleMember); err == nil {
+		t.Error("the new last owner was demoted")
+	}
+}
+
+// A bad org or role leaves no half-made account to trip over on the retry.
+func TestCreateUserInOrgIsAllOrNothing(t *testing.T) {
+	_, d := newApp(t)
+	ctx := context.Background()
+	org, _ := d.Auth.CreateOrg(ctx, "Real Org")
+	count := func() (n int) {
+		if err := d.DB.QueryRow(`SELECT count(*) FROM users`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if _, err := d.Auth.CreateUserInOrg(ctx, "new@b.co", "password123", uuid.New(), auth.RoleMember); err == nil {
+		t.Error("an account was made in an org that does not exist")
+	}
+	if _, err := d.Auth.CreateUserInOrg(ctx, "new@b.co", "password123", org, "admin"); err == nil {
+		t.Error("an account was made with a made-up role")
+	}
+	if n := count(); n != 0 {
+		t.Fatalf("%d users left behind by failed creates", n)
+	}
+	id, err := d.Auth.CreateUserInOrg(ctx, "new@b.co", "password123", org, auth.RoleMember)
+	if err != nil {
+		t.Fatalf("the retry: %v", err)
+	}
+	if role, err := d.Auth.RoleIn(ctx, id, org); err != nil || role != auth.RoleMember {
+		t.Errorf("role %q (%v)", role, err)
+	}
+	if _, err := d.Auth.CreateUserInOrg(ctx, "NEW@b.co", "password123", org, auth.RoleMember); !errors.Is(err, auth.ErrUserExists) {
+		t.Errorf("a duplicate email: %v", err)
+	}
+}
+
+// Changing a password signs the account out of every org, together with the change.
+func TestSetPasswordEndsSessionsInEveryOrg(t *testing.T) {
+	_, d := newApp(t)
+	ctx := context.Background()
+	first, _ := d.Auth.CreateOrg(ctx, "First Org")
+	second, _ := d.Auth.CreateOrg(ctx, "Second Org")
+	id, _ := d.Auth.CreateUser(ctx, "me@b.co", "password123")
+	other, _ := d.Auth.CreateUser(ctx, "other@b.co", "password123")
+	for _, org := range []uuid.UUID{first, second} {
+		for _, u := range []uuid.UUID{id, other} {
+			if err := d.Auth.AddMember(ctx, u, org, auth.RoleMember); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := d.Auth.CreateSession(ctx, u, org, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := d.Auth.SetPassword(ctx, "me@b.co", "newpassword123"); err != nil {
+		t.Fatal(err)
+	}
+	var mine, theirs int
+	if err := d.DB.QueryRow(`SELECT count(*) FILTER (WHERE user_id = $1), count(*) FILTER (WHERE user_id = $2) FROM sessions`, id, other).Scan(&mine, &theirs); err != nil {
+		t.Fatal(err)
+	}
+	if mine != 0 || theirs != 2 {
+		t.Errorf("sessions left: mine %d (want 0), the other account's %d (want 2)", mine, theirs)
+	}
+}
+
+// Members get the books but not the export, which also holds the org's member
+// emails, token names and business profile.
+func TestOnlyAnOwnerExports(t *testing.T) {
+	x := newTwoOrgs(t)
+	status := func() int {
+		res, _ := do(t, x.web.app, "GET", "/settings/export", opts{cookie: x.web.cookie})
+		return res.StatusCode
+	}
+	if got := status(); got != 200 {
+		t.Fatalf("owner: %d", got)
+	}
+	if body := x.web.get("/settings"); !strings.Contains(body, `href="/settings/export"`) {
+		t.Error("an owner is not shown the export link")
+	}
+	if _, err := x.d.DB.Exec(`UPDATE memberships SET role = 'member' WHERE user_id = $1 AND org_id = $2`, x.a.user, x.a.org); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(); got != 403 {
+		t.Errorf("member: %d, want 403", got)
+	}
+	if body := x.web.get("/settings"); strings.Contains(body, `href="/settings/export"`) {
+		t.Error("a member is shown the export link")
+	}
+}
+
+// An email longer than any address is refused before it is kept as a budget key.
+func TestLoginRefusesAnEnormousEmail(t *testing.T) {
+	app, d := newApp(t)
+	form := addLogin(t, d)
+	form.Set("email", strings.Repeat("a", 5000)+"@b.co")
+	res, _ := do(t, app, "POST", "/login", opts{form: form})
+	if res.StatusCode != 422 || cookieFrom(res) != nil {
+		t.Errorf("enormous email: %d", res.StatusCode)
+	}
+}
+
+// Someone who knows an email and fails ten times is stopped, but the real
+// person at another address still gets in.
+func TestLockoutIsNotUsableAgainstAnotherPerson(t *testing.T) {
+	d := deps.New(testutil.NewDB(t), true)
+	app, err := server.New(d, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := addUser(t, d)
+	bad := url.Values{"email": {form.Get("email")}, "password": {"wrong-password"}}
+	from := func(ip string, f url.Values) int {
+		res, _ := do(t, app, "POST", "/login", opts{form: f, headers: map[string]string{"X-Real-IP": ip}})
+		return res.StatusCode
+	}
+	for range 10 {
+		if got := from("9.9.9.9", bad); got != 422 {
+			t.Fatalf("the attacker's failure: %d", got)
+		}
+	}
+	if got := from("9.9.9.9", bad); got != 429 {
+		t.Errorf("an eleventh failure from the same address: %d, want 429", got)
+	}
+	if got := from("8.8.8.8", form); got != 303 {
+		t.Errorf("the owner from another address: %d, want 303", got)
+	}
 }

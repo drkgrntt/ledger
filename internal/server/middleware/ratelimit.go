@@ -13,7 +13,7 @@ import (
 func RateLimit(max int, window time.Duration, now func() time.Time) fiber.Handler {
 	l := &windowLimiter{max: max, window: window, hits: map[string]*hitWindow{}}
 	return func(c *fiber.Ctx) error {
-		if !l.allow(clientKey(c), now()) {
+		if !l.allow(ClientKey(c), now()) {
 			return fiber.NewError(fiber.StatusTooManyRequests, "Too many tries. Wait a few minutes and try again.")
 		}
 		return c.Next()
@@ -54,9 +54,9 @@ func (l *windowLimiter) allow(key string, now time.Time) bool {
 	return h.count <= l.max
 }
 
-// clientKey trusts X-Real-IP because nginx sets it and the server only listens
+// ClientKey trusts X-Real-IP because nginx sets it and the server only listens
 // on loopback. The socket address alone would always be the proxy's.
-func clientKey(c *fiber.Ctx) string {
+func ClientKey(c *fiber.Ctx) string {
 	if ip := strings.TrimSpace(c.Get("X-Real-IP")); ip != "" {
 		return ip
 	}
@@ -72,34 +72,36 @@ func (l *windowLimiter) refund(key string) {
 	}
 }
 
-// Budget caps failed attempts per key (one account's email), for guessing spread
-// across many addresses, and across all keys together as a backstop. With many
-// accounts a single shared cap would let one attacker lock everyone out, so the
-// cap that bites is per account.
+// Budget caps failed attempts two ways. Per (client, account): a person who
+// keeps failing is stopped, but only for their own address, so someone who knows
+// an account's email cannot lock the real owner out from elsewhere. Per account
+// across all addresses, a higher cap that stops guessing spread over many
+// addresses. There is no cap across all accounts: it would let one attacker
+// block every login.
 type Budget struct {
-	perKey, all windowLimiter
-	now         func() time.Time
+	perPair, perKey windowLimiter
+	now             func() time.Time
 }
 
-func NewBudget(perKey, backstop int, window time.Duration, now func() time.Time) *Budget {
+func NewBudget(perPair, perKey int, window time.Duration, now func() time.Time) *Budget {
 	return &Budget{
-		perKey: windowLimiter{max: perKey, window: window, hits: map[string]*hitWindow{}},
-		all:    windowLimiter{max: backstop, window: window, hits: map[string]*hitWindow{}},
-		now:    now,
+		perPair: windowLimiter{max: perPair, window: window, hits: map[string]*hitWindow{}},
+		perKey:  windowLimiter{max: perKey, window: window, hits: map[string]*hitWindow{}},
+		now:     now,
 	}
 }
 
 // Take counts an attempt before it is made, so a burst can't slip past the cap.
-// It reports false when the key or the backstop has none left.
-func (b *Budget) Take(key string) bool {
+// It reports false when this client or the account has none left.
+func (b *Budget) Take(client, key string) bool {
 	now := b.now()
+	okPair := b.perPair.allow(client+"|"+key, now)
 	okKey := b.perKey.allow(key, now)
-	okAll := b.all.allow("", now)
-	return okKey && okAll
+	return okPair && okKey
 }
 
 // Refund returns an attempt that turned out to be good.
-func (b *Budget) Refund(key string) {
+func (b *Budget) Refund(client, key string) {
+	b.perPair.refund(client + "|" + key)
 	b.perKey.refund(key)
-	b.all.refund("")
 }

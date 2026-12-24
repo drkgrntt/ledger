@@ -83,6 +83,18 @@ CREATE INDEX sessions_org_id_idx            ON sessions (org_id);
 CREATE INDEX time_entries_user_id_idx       ON time_entries (user_id);
 
 -- +goose Down
+-- Going back puts every org's rows under global unique keys again, and merges
+-- them into one dataset once 00003 drops org_id. That is only safe while there
+-- is one org, so refuse otherwise instead of mixing or failing half way.
+-- +goose StatementBegin
+DO $$
+BEGIN
+    IF (SELECT count(*) FROM orgs) > 1 THEN
+        RAISE EXCEPTION 'cannot roll back: % orgs exist and their data would be merged', (SELECT count(*) FROM orgs);
+    END IF;
+END $$;
+-- +goose StatementEnd
+
 DROP INDEX time_entries_user_id_idx, sessions_org_id_idx, api_tokens_org_id_idx, invoice_lines_org_id_idx,
     other_income_org_received_idx, trips_org_driven_on_idx, expenses_org_spent_on_idx,
     payments_org_paid_on_idx, time_entries_org_work_date_idx, invoices_org_issued_on_idx;

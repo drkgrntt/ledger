@@ -627,3 +627,25 @@ func TestMCPAdminTools(t *testing.T) {
 		}
 	}
 }
+
+// An org that has lost its owner (a manual delete: the app refuses to demote the
+// last one) can still be read through MCP. Only tools that log time fail.
+func TestMCPReadsAnOrgWithNoOwner(t *testing.T) {
+	app, d := newApp(t)
+	client, err := clients.Create(testOrg(t, d), d.DB, clients.Input{Name: "Acme"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := newToken(t, d, true)
+	if _, err := d.DB.Exec(`DELETE FROM memberships WHERE role = 'owner'`); err != nil {
+		t.Fatal(err)
+	}
+	s, err := connect(t, listen(t, app), token)
+	if err != nil {
+		t.Fatalf("connect to an org with no owner: %v", err)
+	}
+	must(t, s, "search_clients", map[string]any{})
+	if _, msg := call(t, s, "log_time", map[string]any{"client_id": client.ID.String(), "duration": "1"}); msg == "" {
+		t.Error("time was logged with nobody to log it for")
+	}
+}
