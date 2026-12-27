@@ -13,6 +13,10 @@ Plan: `docs/multi-tenant-plan.md`. Done on the branch: migrations 00003 to 00006
 
 Before deploy: the owner decides to merge and deploy; the migration runs on startup against production data, so take a backup first, check the org and membership counts and a P&L total after, and restore a real backup through the migrations first.
 
+## Members screen (branch `members-screen`, 2026-12-27, not merged, not deployed)
+
+`/settings/members`, owner-only: list (email, role, joined), change role, remove, with a help box showing the `createuser` command for this org. No self-change, a person from another org is a 404, and removal takes effect on the next request (sessions move to the person's other org or end). Tests: `internal/server/members_test.go`, new routes in the cross-tenant list. Known edges: removal does not revoke the org's API tokens (they record no creator); a removed person's running timer stays running in the org. Ran the whole multi-tenant build against a throwaway Postgres 13 at 375, 768 and 1280 px.
+
 ## Next
 
 - [ ] Spot-check old invoices, PDFs and reports

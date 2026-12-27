@@ -32,7 +32,7 @@ Built on this branch (not merged, not deployed):
 - Failed logins: 10 an hour per address and account, 100 per account from anywhere, no cap across accounts (so nobody can block every login).
 - The last owner of an org cannot be demoted; the export is owner-only.
 - Rollback (00005 Down) is refused once a second org exists.
-- Not built: a screen to manage members (use `createuser -join`), row-level
+- Members screen (2026-12-27, branch `members-screen`): `/settings/members`, owner-only. Adding people stays on `createuser`. Not built: row-level
   security.
 - Known gap: three links are plain foreign keys because Postgres 13 cannot
   `SET NULL` one column of a composite key: `time_entries.invoice_line_id`,

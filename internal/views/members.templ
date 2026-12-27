@@ -1,0 +1,71 @@
+package views
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+
+	"ledger/internal/auth"
+)
+
+// MembersData is the members page. Me is the signed-in person, who gets no
+// controls on their own row.
+type MembersData struct {
+	Members []auth.Member
+	Me      uuid.UUID
+	OrgID   uuid.UUID
+	Error   string
+}
+
+func joined(t time.Time) string { return t.Format("2006-01-02") }
+
+templ Members(d MembersData) {
+	@Layout("Members", "/settings") {
+		@PageHeader("Members")
+		@ErrorMessage(d.Error)
+		@TableWrap() {
+			<thead>
+				<tr><th>Email</th><th>Role</th><th>Joined</th><th></th></tr>
+			</thead>
+			<tbody>
+				for _, m := range d.Members {
+					<tr>
+						<td>{ m.Email }</td>
+						<td>{ m.Role }</td>
+						<td>{ joined(m.JoinedAt) }</td>
+						<td>
+							if m.UserID == d.Me {
+								You
+							} else {
+								<form method="post" action={ templ.SafeURL("/settings/members/" + m.UserID.String() + "/role") } class="actions">
+									<select name="role" aria-label={ "Role for " + m.Email }>
+										<option value="owner" selected?={ m.Role == "owner" }>owner</option>
+										<option value="member" selected?={ m.Role == "member" }>member</option>
+									</select>
+									<button type="submit">Change role</button>
+									<a href={ templ.SafeURL("/settings/members/" + m.UserID.String() + "/remove") }>Remove</a>
+								</form>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		}
+		<h2>Add a member</h2>
+		<p>Members are added on the server, not here. For a new account (it asks for a password), run:</p>
+		<pre><code>docker compose run --rm --entrypoint ./createuser web -email person@example.com -org { d.OrgID.String() } -role member</code></pre>
+		<p>For someone who already has an account, add <code>-join</code> (no password is asked).</p>
+		<p>To change or remove yourself, use the command line as well.</p>
+	}
+}
+
+templ MemberRemoveConfirm(id uuid.UUID, email string) {
+	@Layout("Remove member", "/settings") {
+		@PageHeader("Remove member")
+		<p>Remove { email } from this org? They lose access to its records on their next request. Their account stays, and so do any other orgs they are in. API tokens belong to the org and are not affected.</p>
+		<form method="post" action={ templ.SafeURL("/settings/members/" + id.String() + "/remove") } class="actions">
+			<button type="submit" class="button-danger">Remove</button>
+			<a class="button button-quiet" href="/settings/members">Cancel</a>
+		</form>
+	}
+}

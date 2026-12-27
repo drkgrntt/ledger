@@ -36,6 +36,7 @@ go run ./cmd/createuser -email jake@example.com -reset      # new password; sign
 `createuser` refuses an email that already has an account unless you pass `-join`
 or `-reset`. In Docker, run `./createorg` and `./createuser` the same way:
 `docker compose run --rm --entrypoint ./createuser web -email you@example.com -org <id>`.
+An owner sees, changes the role of, and removes members at Settings > Members.
 
 The FreshBooks importer needs the org: `go run ./cmd/import -org <id> ...`. Time
 logged by an API token goes to that org's oldest owner.

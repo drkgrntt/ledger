@@ -316,6 +316,9 @@ func casesFor(t, m orgData) []routeCase {
 		{"POST /settings/mileage-rates/:id/delete", ids("id", t.rate), f()},
 		{"GET /settings/tokens/:id/revoke", ids("id", t.token), nil},
 		{"POST /settings/tokens/:id/revoke", ids("id", t.token), f()},
+		{"GET /settings/members/:id/remove", ids("id", t.user), nil},
+		{"POST /settings/members/:id/remove", ids("id", t.user), f()},
+		{"POST /settings/members/:id/role", ids("id", t.user), f("role", "member")},
 	}
 }
 
