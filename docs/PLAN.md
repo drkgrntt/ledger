@@ -46,7 +46,7 @@ Reasons are in [DECISIONS.md](DECISIONS.md).
 ```
 cmd/api          server
 cmd/createorg    make an org and print its id
-cmd/createuser   make an account in an org, add one to another org, or reset a password (no web signup)
+cmd/createuser   make an account in an org, add one to another org, remove one from an org, or reset a password (no web signup)
 cmd/import       FreshBooks import
 internal/database      connection, migrations
 internal/auth          sessions, passwords, API tokens
@@ -71,7 +71,7 @@ All money is `bigint` cents. All tables get `id uuid`, `created_at`, `updated_at
 |---|---|
 | `users` | email, password_hash |
 | `sessions` | user_id, token_hash, previous_token_hash, expires_at |
-| `api_tokens` | name, token_hash, can_write, last_used_at, revoked_at |
+| `api_tokens` | name, token_hash, can_write, created_by_user_id (nullable), last_used_at, revoked_at |
 | `business_settings` | name, address, email, next_invoice_number, payment_instructions |
 | `clients` | name, contact, email, address, default_rate_cents, archived_at |
 | `projects` | client_id, name, rate_cents, archived_at |

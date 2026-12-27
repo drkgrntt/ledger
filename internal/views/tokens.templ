@@ -23,6 +23,14 @@ func tokenTime(t *time.Time, loc *time.Location) string {
 	return t.In(loc).Format("2006-01-02 15:04")
 }
 
+// tokenMaker names who made a token; "unknown" for one whose maker was never recorded.
+func tokenMaker(email string) string {
+	if email == "" {
+		return "unknown"
+	}
+	return email
+}
+
 templ Tokens(d TokensData) {
 	@Layout("API tokens", "/settings") {
 		@PageHeader("API tokens")
@@ -37,7 +45,7 @@ templ Tokens(d TokensData) {
 		} else {
 			@TableWrap() {
 				<thead>
-					<tr><th>Name</th><th>Access</th><th>Last used</th><th></th></tr>
+					<tr><th>Name</th><th>Access</th><th>Created by</th><th>Last used</th><th></th></tr>
 				</thead>
 				<tbody>
 					for _, t := range d.Tokens {
@@ -50,6 +58,7 @@ templ Tokens(d TokensData) {
 									Read only
 								}
 							</td>
+							<td>{ tokenMaker(t.CreatedByEmail) }</td>
 							<td>{ tokenTime(t.LastUsedAt, d.Location) }</td>
 							<td>
 								if t.RevokedAt == nil {

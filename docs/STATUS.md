@@ -15,7 +15,11 @@ Before deploy: the owner decides to merge and deploy; the migration runs on star
 
 ## Members screen (branch `members-screen`, 2026-12-27, not merged, not deployed)
 
-`/settings/members`, owner-only: list (email, role, joined), change role, remove, with a help box showing the `createuser` command for this org. No self-change, a person from another org is a 404, and removal takes effect on the next request (sessions move to the person's other org or end). Tests: `internal/server/members_test.go`, new routes in the cross-tenant list. Known edges: removal does not revoke the org's API tokens (they record no creator); a removed person's running timer stays running in the org. Ran the whole multi-tenant build against a throwaway Postgres 13 at 375, 768 and 1280 px.
+`/settings/members`, owner-only: list (email, role, joined), change role, remove, with a help box showing the `createuser` command for this org. No self-change, a person from another org is a 404, and removal takes effect on the next request (sessions move to the person's other org or end). Tests: `internal/server/members_test.go`, new routes in the cross-tenant list. Known edges: see the token makers section below for what removal now revokes. Ran the whole multi-tenant build against a throwaway Postgres 13 at 375, 768 and 1280 px.
+
+## Token makers and removal cleanup (branch `token-creator`, 2026-12-27, from `members-screen`, not merged, not deployed)
+
+Migration 00007 adds `api_tokens.created_by_user_id` (nullable, SET NULL). New tokens record the signed-in owner; the tokens page has a "Created by" column ("unknown" for older ones). Removing a member (screen or `createuser -remove`, one service path) now also revokes the tokens they made in that org and stops their running timer, in the same transaction; tokens with no maker, role changes and other orgs are untouched. `createuser -remove` asks for no password, refuses the last owner and non-members, and cannot be combined with `-reset`, `-join` or `-role`. Docs updated (README, deploy, plan, decisions). Before deploy: migration only adds a nullable column and index. Older tokens still need a manual revoke if a leaver might know one.
 
 ## Next
 

@@ -27,13 +27,18 @@ Built on this branch (not merged, not deployed):
 - Per-org invoice numbers, business profile, export (static per-table queries)
   and recurring-expense job (each org on its own timezone).
 - `createorg`, and `createuser` that only creates (`-join` and `-reset` are
-  separate). A password reset signs that account out and leaves the org's API
+  separate, and `-remove` takes an account out). A password reset signs that account out and leaves the org's API
   tokens.
 - Failed logins: 10 an hour per address and account, 100 per account from anywhere, no cap across accounts (so nobody can block every login).
 - The last owner of an org cannot be demoted; the export is owner-only.
 - Rollback (00005 Down) is refused once a second org exists.
 - Members screen (2026-12-27, branch `members-screen`): `/settings/members`, owner-only. Adding people stays on `createuser`. Not built: row-level
   security.
+- Token makers (2026-12-27, branch `token-creator`, migration 00007): `api_tokens.created_by_user_id`
+  (nullable, `ON DELETE SET NULL`; old tokens stay NULL, shown as "unknown"). Removing a member
+  revokes the tokens they made in that org and stops their running timer, in the removal's
+  transaction. NULL-maker tokens, a role change, and the person's tokens in other orgs are not
+  touched. `createuser -remove` runs the same service method.
 - Known gap: three links are plain foreign keys because Postgres 13 cannot
   `SET NULL` one column of a composite key: `time_entries.invoice_line_id`,
   `expenses.recurring_rule_id`, `recurring_runs.expense_id`. The code checks

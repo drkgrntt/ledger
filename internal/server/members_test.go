@@ -2,13 +2,17 @@ package server_test
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
+	"ledger/internal/apitokens"
 	"ledger/internal/auth"
+	"ledger/internal/orgctx"
 )
 
 // membersFixture is org A (Alpha, signed in as its owner) plus:
@@ -192,7 +196,7 @@ func TestTheLastOwnerCannotBeRemovedOrDemotedHere(t *testing.T) {
 	}
 	// "two" is not an owner: even if a request got past the gate, the service
 	// refuses, and the only owner stays.
-	if err := d.Auth.RemoveMember(ctx, two, org, one); err == nil {
+	if err := removeMember(d.Auth, ctx, two, org, one); err == nil {
 		t.Error("a non-owner removed the only owner")
 	}
 	if err := d.Auth.ChangeMemberRole(ctx, two, org, one, auth.RoleMember); err == nil {
@@ -209,7 +213,7 @@ func TestTheLastOwnerCannotBeRemovedOrDemotedHere(t *testing.T) {
 	if err := d.Auth.ChangeMemberRole(ctx, one, org, two, auth.RoleMember); err == nil {
 		t.Error("the demoted owner demoted the last owner")
 	}
-	if err := d.Auth.RemoveMember(ctx, one, org, two); err == nil {
+	if err := removeMember(d.Auth, ctx, one, org, two); err == nil {
 		t.Error("the demoted owner removed the last owner")
 	}
 	if role, _ := d.Auth.RoleIn(ctx, two, org); role != auth.RoleOwner {
@@ -296,4 +300,207 @@ func TestRemovedMemberLosesTheOrgOnTheNextRequest(t *testing.T) {
 	}
 	// Other people's sessions in A are untouched.
 	f.web.get("/clients", "Alpha Client")
+}
+
+// removeMember is the service call with the clock the tests don't care about.
+func removeMember(s *auth.Service, ctx context.Context, actor, org, target uuid.UUID) error {
+	_, err := s.RemoveMember(ctx, actor, org, target, time.Now())
+	return err
+}
+
+// tokenBy makes an API token in org by user, as the tokens page does.
+func (f membersFixture) tokenBy(org, user, name string) string {
+	f.t.Helper()
+	ctx := orgctx.WithUser(orgctx.With(context.Background(), uuid.MustParse(org)), uuid.MustParse(user))
+	secret, err := apitokens.Create(ctx, f.d.DB, name, true)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return secret
+}
+
+// works reports whether the secret still opens the API.
+func (f membersFixture) works(secret string) bool {
+	f.t.Helper()
+	_, err := apitokens.Authenticate(context.Background(), f.d.DB, secret, time.Now())
+	if err != nil && !errors.Is(err, apitokens.ErrNoToken) {
+		f.t.Fatal(err)
+	}
+	return err == nil
+}
+
+// A token records who made it. Removing that person from the org revokes the
+// tokens they made there, and only those: not a colleague's, not one with no
+// recorded maker (made before this was kept), and not their own in another org.
+func TestRemovingAMemberRevokesTheTokensTheyMade(t *testing.T) {
+	f := newMembersFixture(t)
+	carolA := f.tokenBy(f.a.org, f.carol, "carol in A")
+	carolA2 := f.tokenBy(f.a.org, f.carol, "carol in A again")
+	carolB := f.tokenBy(f.b.org, f.carol, "carol in B")
+	daveA := f.tokenBy(f.a.org, f.dave, "dave in A")
+	ownerA := f.tokenBy(f.a.org, f.a.user, "owner in A")
+	// A token with no recorded maker, like every token before this change.
+	legacy := f.legacyToken(f.a.org, "old token")
+
+	if got := f.post(f.web, "/settings/members/"+f.carol+"/remove", url.Values{}); got != 303 {
+		t.Fatalf("remove carol: %d", got)
+	}
+	if f.works(carolA) || f.works(carolA2) {
+		t.Error("a token carol made in org A still works after she was removed")
+	}
+	for name, secret := range map[string]string{"carol in B": carolB, "dave in A": daveA, "owner in A": ownerA, "no recorded maker": legacy} {
+		if !f.works(secret) {
+			t.Errorf("%s: the token was revoked", name)
+		}
+	}
+	// Revoked, not deleted: the page still lists them, marked revoked.
+	if body := f.web.get("/settings/tokens", "carol in A", "Revoked"); strings.Contains(body, "carol in B") {
+		t.Error("tokens page lists the other org's token")
+	}
+
+	// A role change is not a removal.
+	erinTok := f.tokenBy(f.a.org, f.erin, "erin")
+	if got := f.post(f.web, "/settings/members/"+f.erin+"/role", url.Values{"role": {"member"}}); got != 303 {
+		t.Fatalf("demote erin: %d", got)
+	}
+	if !f.works(erinTok) {
+		t.Error("demoting someone to member revoked their token")
+	}
+}
+
+// legacyToken inserts a token with no recorded maker and returns its secret.
+func (f membersFixture) legacyToken(org, name string) string {
+	f.t.Helper()
+	secret := "ledger_legacy_" + uuid.NewString()
+	// Same hash the service uses: SHA-256 hex, done in SQL to avoid copying it.
+	if _, err := f.d.DB.Exec(`INSERT INTO api_tokens (org_id, name, token_hash, can_write)
+		VALUES ($1, $2, encode(sha256($3::bytea), 'hex'), true)`, org, name, secret); err != nil {
+		f.t.Fatal(err)
+	}
+	return secret
+}
+
+// Removing the same person from org B revokes their org B tokens and leaves org A's.
+func TestRemovalInOneOrgLeavesTheTokensInTheOtherAlone(t *testing.T) {
+	f := newMembersFixture(t)
+	carolA := f.tokenBy(f.a.org, f.carol, "carol in A")
+	carolB := f.tokenBy(f.b.org, f.carol, "carol in B")
+	bravoTok := f.tokenBy(f.b.org, f.b.user, "bravo owner")
+	// Org B's owner removes carol from B.
+	if _, err := f.d.Auth.RemoveMember(context.Background(), uuid.MustParse(f.b.user), uuid.MustParse(f.b.org), uuid.MustParse(f.carol), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if f.works(carolB) {
+		t.Error("carol's org B token survived her removal from B")
+	}
+	if !f.works(carolA) || !f.works(bravoTok) {
+		t.Error("removal from B revoked a token in A, or the owner's own")
+	}
+}
+
+// An owner of one org cannot see, revoke or learn about another org's tokens or
+// who made them, by any route, and removing people there does not reach here.
+func TestAnotherOrgsOwnerCannotSeeOrRevokeTokensOrTheirMakers(t *testing.T) {
+	f := newMembersFixture(t)
+	if err := f.d.Auth.SetPassword(context.Background(), "bravo@b.co", "password123"); err != nil {
+		t.Fatal(err)
+	}
+	bravo := f.login("bravo@b.co")
+	daveTok := f.tokenBy(f.a.org, f.dave, "dave only token")
+	var daveTokID string
+	if err := f.d.DB.QueryRow(`SELECT id FROM api_tokens WHERE name = 'dave only token'`).Scan(&daveTokID); err != nil {
+		t.Fatal(err)
+	}
+	body := bravo.get("/settings/tokens")
+	for _, leak := range []string{"dave only token", "dave@b.co", "alpha@b.co", "Alpha token"} {
+		if strings.Contains(body, leak) {
+			t.Errorf("org B's tokens page shows %q", leak)
+		}
+	}
+	for _, r := range []struct{ method, path string }{
+		{"GET", "/settings/tokens/" + daveTokID + "/revoke"},
+		{"POST", "/settings/tokens/" + daveTokID + "/revoke"},
+		// Dave is not in B, so B's owner cannot remove him.
+		{"GET", "/settings/members/" + f.dave + "/remove"},
+		{"POST", "/settings/members/" + f.dave + "/remove"},
+	} {
+		res, _ := do(t, bravo.app, r.method, r.path, opts{cookie: bravo.cookie, form: url.Values{}})
+		if res.StatusCode != 404 {
+			t.Errorf("%s %s: %d, want 404", r.method, r.path, res.StatusCode)
+		}
+	}
+	if !f.works(daveTok) {
+		t.Error("org B's owner revoked org A's token")
+	}
+}
+
+// The tokens page names who made each token, or says it is unknown.
+func TestTokensPageShowsWhoMadeEachToken(t *testing.T) {
+	f := newMembersFixture(t)
+	f.legacyToken(f.a.org, "legacy one")
+	form := url.Values{"name": {"made on the page"}, "can_write": {"1"}}
+	res, _ := do(t, f.web.app, "POST", "/settings/tokens", opts{cookie: f.web.cookie, form: form})
+	if res.StatusCode != 200 {
+		t.Fatalf("create token: %d", res.StatusCode)
+	}
+	var by string
+	if err := f.d.DB.QueryRow(`SELECT created_by_user_id::text FROM api_tokens WHERE name = 'made on the page'`).Scan(&by); err != nil || by != f.a.user {
+		t.Fatalf("created_by_user_id = %q (%v), want the signed-in owner %s", by, err, f.a.user)
+	}
+	body := f.web.get("/settings/tokens", "made on the page", "legacy one", "Created by")
+	row := func(name string) string {
+		i := strings.Index(body, name)
+		j := strings.Index(body[i:], "</tr>")
+		return body[i : i+j]
+	}
+	if r := row("made on the page"); !strings.Contains(r, "alpha@b.co") {
+		t.Errorf("row lacks the creator: %s", r)
+	}
+	if r := row("legacy one"); !strings.Contains(r, "unknown") || strings.Contains(r, "@") {
+		t.Errorf("row for an old token: %s", r)
+	}
+}
+
+// The removal page says what happens to tokens.
+func TestRemovePageSaysWhatHappensToTheirTokens(t *testing.T) {
+	f := newMembersFixture(t)
+	f.web.get("/settings/members/"+f.dave+"/remove", "revoked", "unknown", "manually")
+}
+
+// Removing a member stops the timer they left running in the org, as Stop does,
+// and touches no one else's timer, nor theirs in another org.
+func TestRemovingAMemberStopsTheirRunningTimer(t *testing.T) {
+	f := newMembersFixture(t)
+	start := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	timer := func(org, user, client string) string {
+		var id string
+		if err := f.d.DB.QueryRow(`INSERT INTO time_entries (org_id, user_id, client_id, work_date, started_at, duration_seconds)
+			VALUES ($1, $2, $3, '2026-12-01', $4, 60) RETURNING id`, org, user, client, start).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	carolA, carolB, erinA := timer(f.a.org, f.carol, f.a.client), timer(f.b.org, f.carol, f.b.client), timer(f.a.org, f.erin, f.a.client)
+	res, err := f.d.Auth.RemoveMember(context.Background(), uuid.MustParse(f.a.user), uuid.MustParse(f.a.org), uuid.MustParse(f.carol), start.Add(90*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.TimerStopped {
+		t.Error("the result does not say a timer was stopped")
+	}
+	state := func(id string) (running bool, seconds int) {
+		var at *time.Time
+		if err := f.d.DB.QueryRow(`SELECT started_at, duration_seconds FROM time_entries WHERE id = $1`, id).Scan(&at, &seconds); err != nil {
+			t.Fatal(err)
+		}
+		return at != nil, seconds
+	}
+	if running, secs := state(carolA); running || secs != 60+90*60 {
+		t.Errorf("carol's org A timer: running=%v seconds=%d, want stopped at 5460", running, secs)
+	}
+	for name, id := range map[string]string{"carol in B": carolB, "erin in A": erinA} {
+		if running, secs := state(id); !running || secs != 60 {
+			t.Errorf("%s timer was touched: running=%v seconds=%d", name, running, secs)
+		}
+	}
 }

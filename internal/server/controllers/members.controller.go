@@ -89,8 +89,8 @@ func init() {
 			if err != nil {
 				return err
 			}
-			return done(c, d.Auth.RemoveMember(c.UserContext(), middleware.UserID(c), middleware.OrgID(c), m.UserID))
+			_, err = d.Auth.RemoveMember(c.UserContext(), middleware.UserID(c), middleware.OrgID(c), m.UserID, d.Now())
+			return done(c, err)
 		})
 	})
 }
-

@@ -50,7 +50,14 @@ org=$(docker compose run --rm -T --entrypoint ./createorg web -name "Personal")
 docker compose run --rm --entrypoint ./createuser web -email you@example.com -org "$org" -role owner
 ```
 
-**Upgrading an existing install to multi-tenant:** migrations 00003 to 00006 run on startup
+To take someone out of an org later, add `-remove` (and no `-role` or password):
+`docker compose run --rm --entrypoint ./createuser web -email them@example.com -org "$org" -remove`.
+It revokes the API tokens they made in that org, stops a timer they left running, and
+refuses to remove the last owner. Their account stays; with no other org they cannot
+sign in. Tokens older than migration 00007 have no recorded maker and are not revoked: check
+Settings > API tokens.
+
+**Upgrading an existing install to multi-tenant:** migrations 00003 to 00006 run on startup (00007 adds the token maker column, no data change)
 and put all existing data in one org named "Personal", with every existing user as owner. Take
 a backup first, and ship the migration and the new build together: the old build cannot run
 against the new schema. Afterwards check `orgs`, `memberships` and a P&L total.

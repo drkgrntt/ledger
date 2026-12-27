@@ -114,6 +114,21 @@ func Stop(ctx context.Context, db *sql.DB, id uuid.UUID, now time.Time) error {
 	return timerChange(ctx, db, id, stopSQL+` AND id = $4`, now, org, user, id)
 }
 
+// StopUsersTimer stops user's running timer in org inside tx, the same way Stop
+// does, and reports whether there was one. It is for a person who is leaving the
+// org: nobody else could stop it for them.
+func StopUsersTimer(ctx context.Context, tx *sql.Tx, org, user uuid.UUID, now time.Time) (bool, error) {
+	res, err := tx.ExecContext(ctx, stopSQL, now, org, user)
+	if err != nil {
+		return false, fmt.Errorf("stop timer: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("stop timer: %w", err)
+	}
+	return n > 0, nil
+}
+
 // Discard deletes the running timer id.
 func Discard(ctx context.Context, db *sql.DB, id uuid.UUID) error {
 	org, err := orgctx.From(ctx)

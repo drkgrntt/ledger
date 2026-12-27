@@ -31,12 +31,22 @@ go run ./cmd/createorg -name "Me and Jake"                  # prints the id
 go run ./cmd/createuser -email jake@example.com -org <id>   # new account, asks for a password
 go run ./cmd/createuser -email you@example.com -org <id> -join   # existing account joins
 go run ./cmd/createuser -email jake@example.com -reset      # new password; signs that account out
+go run ./cmd/createuser -email jake@example.com -org <id> -remove   # takes the account out of the org
 ```
 
 `createuser` refuses an email that already has an account unless you pass `-join`
 or `-reset`. In Docker, run `./createorg` and `./createuser` the same way:
 `docker compose run --rm --entrypoint ./createuser web -email you@example.com -org <id>`.
 An owner sees, changes the role of, and removes members at Settings > Members.
+
+`-remove` does the same as the Remove button (one code path): the account leaves the
+org, the API tokens it made there are revoked, a timer it left running there is
+stopped, and its sessions move to another org it is in. It asks for no password, and
+cannot be combined with `-reset`, `-join` or `-role`. It refuses to remove an org's
+last owner, and says so if the account is not in the org. The account is never
+deleted: with no other org it stays but cannot sign in (`-join` brings it back).
+Tokens made before makers were recorded show "unknown" on the tokens page and are not
+revoked by a removal: revoke those by hand.
 
 The FreshBooks importer needs the org: `go run ./cmd/import -org <id> ...`. Time
 logged by an API token goes to that org's oldest owner.

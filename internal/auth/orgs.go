@@ -22,7 +22,7 @@ const (
 
 // ErrNotMember means the user has no membership in the org. It is reported as
 // not found, so an org id the user cannot use looks like one that does not exist.
-var ErrNotMember = errors.New("not a member of that org")
+var ErrNotMember = errors.New("that account is not a member of that org")
 
 // Org is an org a user belongs to.
 type Org struct {
