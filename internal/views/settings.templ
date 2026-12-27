@@ -15,6 +15,9 @@ templ Settings() {
 				<li><a href="/settings/tokens">API tokens</a></li>
 			}
 			if orgctx.IsOwner(ctx) {
+				<li><a href="/settings/members">Members</a></li>
+			}
+			if orgctx.IsOwner(ctx) {
 				<li><a href="/settings/export">Export</a></li>
 			}
 		</ul>
