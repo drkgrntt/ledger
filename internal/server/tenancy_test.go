@@ -145,7 +145,12 @@ func (x twoOrgs) tokenFor(org, name string, canWrite bool) string {
 	if err != nil {
 		x.t.Fatal(err)
 	}
-	secret, err := apitokens.Create(orgctx.With(context.Background(), id), x.d.DB, name, canWrite)
+	ctx := orgctx.With(context.Background(), id)
+	owner, err := x.d.Auth.OldestOwner(ctx, id)
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	secret, err := apitokens.Create(orgctx.WithUser(ctx, owner), x.d.DB, name, canWrite)
 	if err != nil {
 		x.t.Fatal(err)
 	}

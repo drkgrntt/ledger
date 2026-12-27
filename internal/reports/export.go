@@ -119,8 +119,8 @@ var ExportTables = []ExportTable{
 	},
 	{
 		Name:    "api_tokens",
-		Columns: []string{"id", "name", "can_write", "last_used_at", "revoked_at", "created_at", "updated_at"},
-		query:   `SELECT "id"::text, "name"::text, "can_write"::text, "last_used_at"::text, "revoked_at"::text, "created_at"::text, "updated_at"::text FROM api_tokens WHERE org_id = $1 ORDER BY created_at, id`,
+		Columns: []string{"id", "name", "can_write", "created_by_user_id", "last_used_at", "revoked_at", "created_at", "updated_at"},
+		query:   `SELECT "id"::text, "name"::text, "can_write"::text, "created_by_user_id"::text, "last_used_at"::text, "revoked_at"::text, "created_at"::text, "updated_at"::text FROM api_tokens WHERE org_id = $1 ORDER BY created_at, id`,
 	},
 }
 

@@ -41,6 +41,9 @@ type Token struct {
 	LastUsedAt *time.Time
 	RevokedAt  *time.Time
 	CreatedAt  time.Time
+	// CreatedByEmail is who made the token, or "" when that is unknown (tokens
+	// made before makers were recorded, or whose maker's account is gone).
+	CreatedByEmail string
 }
 
 func hash(secret string) string {
@@ -48,8 +51,8 @@ func hash(secret string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Create makes a token for the context's org and returns it. This is the only
-// time it can be read.
+// Create makes a token for the context's org, recording the person in the
+// context as its maker, and returns it. This is the only time it can be read.
 func Create(ctx context.Context, db *sql.DB, name string, canWrite bool) (string, error) {
 	name = strings.TrimSpace(name)
 	switch {
@@ -64,14 +67,18 @@ func Create(ctx context.Context, db *sql.DB, name string, canWrite bool) (string
 	if err != nil {
 		return "", err
 	}
+	user, err := orgctx.UserFrom(ctx)
+	if err != nil {
+		return "", err
+	}
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", fmt.Errorf("random token: %w", err)
 	}
 	secret := prefix + base64.RawURLEncoding.EncodeToString(b)
 	_, err = db.ExecContext(ctx,
-		`INSERT INTO api_tokens (org_id, name, token_hash, can_write) VALUES ($1, $2, $3, $4)`,
-		org, name, hash(secret), canWrite)
+		`INSERT INTO api_tokens (org_id, name, token_hash, can_write, created_by_user_id) VALUES ($1, $2, $3, $4, $5)`,
+		org, name, hash(secret), canWrite, user)
 	if err != nil {
 		return "", fmt.Errorf("create API token: %w", err)
 	}
@@ -85,9 +92,10 @@ func List(ctx context.Context, db *sql.DB) ([]Token, error) {
 		return nil, err
 	}
 	rows, err := db.QueryContext(ctx, `
-		SELECT id, name, can_write, last_used_at, revoked_at, created_at FROM api_tokens
-		WHERE org_id = $2
-		ORDER BY revoked_at IS NOT NULL, created_at DESC, id LIMIT $1`, maxList, org)
+		SELECT t.id, t.name, t.can_write, t.last_used_at, t.revoked_at, t.created_at, COALESCE(u.email, '')
+		FROM api_tokens t LEFT JOIN users u ON u.id = t.created_by_user_id
+		WHERE t.org_id = $2
+		ORDER BY t.revoked_at IS NOT NULL, t.created_at DESC, t.id LIMIT $1`, maxList, org)
 	if err != nil {
 		return nil, fmt.Errorf("list API tokens: %w", err)
 	}
@@ -95,7 +103,7 @@ func List(ctx context.Context, db *sql.DB) ([]Token, error) {
 	var out []Token
 	for rows.Next() {
 		var t Token
-		if err := rows.Scan(&t.ID, &t.Name, &t.CanWrite, &t.LastUsedAt, &t.RevokedAt, &t.CreatedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.CanWrite, &t.LastUsedAt, &t.RevokedAt, &t.CreatedAt, &t.CreatedByEmail); err != nil {
 			return nil, fmt.Errorf("list API tokens: %w", err)
 		}
 		out = append(out, t)
