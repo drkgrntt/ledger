@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Restores a backup into a throwaway Postgres 13 container and prints the row
+# Restores a backup into a throwaway Postgres 17 container and prints the row
 # count of every table. Usage: scripts/restore-test.sh FILE
 set -euo pipefail
 
@@ -10,7 +10,7 @@ fi
 
 # No network: the data is real and nothing needs to reach this server.
 container=$(docker run -d --network none --name "ledger-restore-test-$$-$RANDOM" \
-	-e POSTGRES_PASSWORD=restore -e POSTGRES_DB=restore postgres:13-alpine)
+	-e POSTGRES_PASSWORD=restore -e POSTGRES_DB=restore postgres:17-alpine)
 # Removes this container and its volume, nothing else.
 trap 'docker rm -f -v "$container" >/dev/null' EXIT
 

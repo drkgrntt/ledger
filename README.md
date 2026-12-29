@@ -8,7 +8,7 @@ Needs Go 1.26, `templ` v0.3.977 and Docker.
 
 ```sh
 cp .env.example .env    # then set DB_PASSWORD
-make docker-run         # local Postgres 13
+make docker-run         # local Postgres 17
 org=$(go run ./cmd/createorg -name "Personal")     # prints the org's id
 go run ./cmd/createuser -email you@example.com -org "$org" -role owner   # prompts for a password
 make run                # http://localhost:8080

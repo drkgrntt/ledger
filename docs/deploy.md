@@ -1,7 +1,7 @@
 # Deploy (checkpoint 6)
 
 Needs the user's go-ahead. Runs on `debian`: Docker Compose with host networking, native
-Postgres 13 and nginx.
+Postgres 17 and nginx.
 
 ## Before
 

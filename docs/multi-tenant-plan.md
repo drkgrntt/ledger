@@ -39,8 +39,8 @@ Built on this branch (not merged, not deployed):
   revokes the tokens they made in that org and stops their running timer, in the removal's
   transaction. NULL-maker tokens, a role change, and the person's tokens in other orgs are not
   touched. `createuser -remove` runs the same service method.
-- Known gap: three links are plain foreign keys because Postgres 13 cannot
-  `SET NULL` one column of a composite key: `time_entries.invoice_line_id`,
+- Known gap: three links are plain foreign keys because Postgres 13 could not
+  `SET NULL` one column of a composite key (17 can, so these could now be real foreign keys): `time_entries.invoice_line_id`,
   `expenses.recurring_rule_id`, `recurring_runs.expense_id`. The code checks
   their org.
 

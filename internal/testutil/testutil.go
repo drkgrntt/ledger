@@ -71,7 +71,7 @@ func start() {
 
 		ctr, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 			ContainerRequest: testcontainers.ContainerRequest{
-				Image:        "postgres:13-alpine", // matches production
+				Image:        "postgres:17-alpine", // matches production
 				ExposedPorts: []string{"5432/tcp"},
 				Env:          map[string]string{"POSTGRES_PASSWORD": "test"},
 				Cmd:          []string{"postgres", "-c", "fsync=off"},

@@ -11,8 +11,8 @@ RUN templ generate
 RUN CGO_ENABLED=0 go build -trimpath -o /out/ ./cmd/api ./cmd/createuser ./cmd/createorg
 
 # The server image is used for its pg_dump. It must match the server's major
-# version (13): a newer pg_dump writes backups that pg_restore 13 cannot read.
-FROM postgres:13-alpine
+# version (17): a newer pg_dump writes backups that an older pg_restore cannot read.
+FROM postgres:17-alpine
 RUN apk add --no-cache ca-certificates tzdata \
     && adduser -D -H appuser
 WORKDIR /app
