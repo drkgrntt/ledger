@@ -98,6 +98,12 @@ The next morning:
 4. Compare the row counts with the app, then delete the downloaded file. It holds
    everything.
 
+To prove a restore is exact (rows, money totals, highest invoice number), restore the dump
+into a second database next to a source database in a scratch Postgres 17 container that
+holds test data, then run `scripts/restore-compare.sh CONTAINER USER SOURCE_DB RESTORED_DB`.
+It hashes every row of every table and exits non-zero on any difference. Never point it at
+production.
+
 Retention: every backup for 30 days, one a week to 6 months, one a month to 7 years.
 
 ## Restoring for real
@@ -107,7 +113,14 @@ Stop the app, restore into an empty database, start the app:
 ```sh
 docker compose stop web
 sudo -u postgres createdb --owner ledger ledger_restored
-pg_restore -h localhost -U ledger -d ledger_restored --no-owner --exit-on-error FILE
+PGPASSWORD=... pg_restore -h localhost -U ledger -d ledger_restored --no-owner --exit-on-error FILE
 ```
 
-Then point `DB_DATABASE` at `ledger_restored` and `docker compose up -d`.
+`pg_restore` must be version 17 or newer (it refuses a dump from a newer `pg_dump`), and
+without `PGPASSWORD` it prompts for the `ledger` password. The restore needs no extra
+steps: schema, indexes, triggers and the `goose_db_version` table all come back, so the
+app starts without re-running migrations. Check `orgs`, an invoice total and the highest
+invoice number per org against the last known values.
+
+Then point `DB_DATABASE` at `ledger_restored` and `docker compose up -d`. On start the app
+creates any recurring expenses that came due since the backup.
