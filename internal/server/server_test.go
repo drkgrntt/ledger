@@ -174,7 +174,7 @@ var param = regexp.MustCompile(`:[^/.\-]+\??|\*|\+`)
 func unprotected(t *testing.T, app *fiber.App) (bad []string, checked int) {
 	t.Helper()
 	for _, r := range app.GetRoutes(true) {
-		if r.Path == "/login" || r.Path == "/health" || strings.HasPrefix(r.Path, "/static/") {
+		if r.Path == "/login" || r.Path == "/health" || r.Path == "/request-access" || strings.HasPrefix(r.Path, "/static/") {
 			continue
 		}
 		path := param.ReplaceAllString(r.Path, "dummy")

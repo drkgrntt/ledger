@@ -103,7 +103,7 @@ All money is `bigint` cents. All tables get `id uuid`, `created_at`, `updated_at
 
 ## Security
 
-- Every route requires auth except login, health and static files. A test walks the route table and fails on any unprotected route.
+- Every route requires auth except login, health, static files and `/request-access` (GET only, off unless `ACCESS_FORM_URL` is set). A test walks the route table and fails on any unprotected route.
 - No signup page. bcrypt passwords, rate-limited login, `HttpOnly` `Secure` `SameSite=Lax` cookie, origin check on writes.
 - Receipts: 10 MB limit, image and PDF only, type sniffed, served as downloads with `nosniff`.
 - API and MCP tokens are stored hashed and revocable.

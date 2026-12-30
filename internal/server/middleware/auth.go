@@ -24,9 +24,10 @@ const (
 )
 
 // public is every path reachable without a session. RequireAuth runs for all
-// routes, so a new route is protected unless it is added here.
+// routes, so a new route is protected unless it is added here. /request-access
+// is GET-only and shows a form that posts to another service.
 func public(path string) bool {
-	return path == "/login" || path == "/health" || path == MCPPath || strings.HasPrefix(path, "/static/")
+	return path == "/login" || path == "/health" || path == "/request-access" || path == MCPPath || strings.HasPrefix(path, "/static/")
 }
 
 // RequireAuth loads the session, rotating it about once a day.
