@@ -41,11 +41,13 @@ templ ExpensesList(v ExpenseList, c ExpenseChoices) {
 			@expenseSelect("Category", "category", v.CategoryID, "All", c.Categories)
 			@expenseSelect("Vendor", "vendor", v.VendorID, "All", c.Vendors)
 			@expenseSelect("Client", "client", v.ClientID, "All", c.Clients)
-			<button type="submit">Filter</button>
+			<button type="submit" class="button-quiet">Filter</button>
 		</form>
 		if v.Error == "" {
-			<p class="expense-totals">
-				{ strconv.Itoa(v.Page.Count) } expenses · total <strong>{ money.Format(v.Page.TotalCents) }</strong> · tax { money.Format(v.Page.TaxCents) }
+			<p class="expense-totals meta">
+				<span>{ strconv.Itoa(v.Page.Count) } expenses</span>
+				<span>total <strong>{ money.Format(v.Page.TotalCents) }</strong></span>
+				<span>tax { money.Format(v.Page.TaxCents) }</span>
 			</p>
 			if len(v.Page.Items) == 0 {
 				@EmptyState("No expenses match.")
@@ -165,7 +167,7 @@ templ ExpensesEdit(e expenses.Expense, f ExpenseForm, c ExpenseChoices, receipts
 				<label for="receipt">Add a receipt (JPEG, PNG, WEBP, GIF or PDF, up to 10 MB)</label>
 				<input id="receipt" name="receipt" type="file" accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" required/>
 			</div>
-			<button type="submit">Upload</button>
+			<button type="submit" class="button-quiet">Upload</button>
 		</form>
 	}
 }

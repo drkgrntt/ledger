@@ -251,7 +251,9 @@ templ ReportsOutstanding(o reports.Outstanding) {
 			</div>
 			<div>
 				<dt>Overdue ({ strconv.Itoa(o.OverdueCount) })</dt>
-				<dd>{ money.Format(o.OverdueCents) }</dd>
+				<dd>
+					<span class={ templ.KV("overdue", o.OverdueCount > 0) }>{ money.Format(o.OverdueCents) }</span>
+				</dd>
 			</div>
 		</dl>
 		if len(o.Invoices) == 0 {
@@ -271,7 +273,7 @@ templ ReportsOutstanding(o reports.Outstanding) {
 								<td data-label="Due">
 									{ v.DueOn.String() }
 									if v.Overdue {
-										<span class="report-overdue">Overdue</span>
+										<span class="overdue">Overdue</span>
 									}
 								</td>
 								<td data-label="Balance" class="num">{ money.Format(v.BalanceCents) }</td>

@@ -1,34 +1,32 @@
 /* Styles for the reports and dashboard pages. Shared styles go in app.css. */
-.report-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin-bottom: var(--space-3); }
-.report-tabs a[aria-current="page"] { color: var(--text); font-weight: 600; }
-.report-years { display: flex; gap: var(--space-3); }
+.report-tabs, .report-years { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
+.report-tabs a, .report-years a { padding: var(--space-1) var(--space-3); border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 0.875rem; text-decoration: none; }
+.report-tabs a[aria-current="page"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
 .report-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; margin-bottom: var(--space-3); }
 .report-filters .field { flex: 1 1 8rem; min-width: 0; max-width: 14rem; }
 .report-note { color: var(--muted); font-size: 0.875rem; }
 .report-label { white-space: normal; overflow-wrap: anywhere; min-width: 8rem; }
 th.report-label { font-weight: 400; }
-.report-overdue { color: var(--danger); font-size: 0.875rem; }
 
-.report-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: var(--space-2); }
-.report-stat {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: var(--space-3);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  color: var(--text);
-  text-decoration: none;
-}
-.report-stat-label { color: var(--muted); font-size: 0.875rem; }
-.report-stat-value { font-size: 1.25rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.report-totals { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+.report-totals { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-4); margin: 0 0 var(--space-3); padding: var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); }
 .report-totals dt { color: var(--muted); font-size: 0.875rem; }
 .report-totals dd { margin: 0; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
 
-.report-chart { margin: 0 0 var(--space-3); max-width: 48rem; --expense: #b45309; }
-.report-chart svg { display: block; width: 100%; height: auto; }
+/* The statement: ruled lines, a margin rule after the period and a double rule
+   closing the sheet. */
+.statement thead td, .statement tbody th { border-right: 3px double var(--border); width: 1%; }
+.statement tbody td { font-size: 1.25rem; }
+.statement tbody td:last-child { font-weight: 700; }
+.statement.statement tbody tr:last-child > th, .statement.statement tbody tr:last-child > td { border-bottom: 3px double var(--muted); }
+.statement td a { color: var(--text); text-decoration: none; }
+.statement td a:hover { color: var(--accent); text-decoration: underline; }
+@media (max-width: 39.99rem) {
+  .statement th, .statement td { padding-inline: var(--space-2); }
+  .statement tbody th, .statement tbody td { font-size: 0.875rem; }
+}
+
+.report-chart { margin: 0 0 var(--space-3); padding: var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); --expense: #7f8b82; }
+.report-chart svg { display: block; max-width: 48rem; margin: 0 auto; width: 100%; height: auto; }
 .report-chart figcaption { display: flex; gap: var(--space-3); font-size: 0.875rem; }
 .report-key::before { content: ""; display: inline-block; width: 0.75rem; height: 0.75rem; margin-right: var(--space-1); }
 .report-key-income::before { background: var(--accent); }
@@ -40,13 +38,11 @@ th.report-label { font-weight: 400; }
 .report-value, .report-month { fill: var(--muted); font-size: 110px; }
 .report-value { text-anchor: end; }
 .report-month { text-anchor: middle; }
-@media (prefers-color-scheme: dark) {
-  .report-chart { --expense: #f0a35e; }
-}
 
 /* Four money columns have to fit at 375px. */
 .report-months th, .report-months td { padding-inline: var(--space-2); font-size: 0.875rem; }
 tbody tr:last-child th.report-label { border-bottom: 0; }
+tbody tr:last-child th[scope="row"] { border-bottom: 0; }
 @media (max-width: 22rem) {
   .report-months th, .report-months td { padding-inline: var(--space-1); font-size: 0.75rem; }
 }

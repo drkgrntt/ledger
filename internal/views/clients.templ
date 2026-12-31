@@ -37,15 +37,16 @@ templ Clients(list []clients.Client, showArchived bool) {
 		if len(list) == 0 {
 			@EmptyState("No clients to show.")
 		} else {
+			<p class="muted">{ reportsCount(len(list), "client") }</p>
 			<ul class="clients-list">
 				for _, c := range list {
 					<li>
 						<a href={ templ.SafeURL(clientPath(c)) }>{ c.Name }</a>
-						<span class="clients-meta">
-							${ money.Format(c.DefaultRateCents) }/h
+						<span class="clients-meta meta">
 							if c.ArchivedAt != nil {
-								· Archived
+								<span>Archived</span>
 							}
+							<span class="num">${ money.Format(c.DefaultRateCents) }/h</span>
 						</span>
 					</li>
 				}
@@ -95,7 +96,7 @@ templ ClientShow(c clients.Client, projects []clients.Project, f ClientProjectFo
 		if c.ArchivedAt != nil {
 			<p class="clients-meta">Archived</p>
 		}
-		<dl class="clients-details">
+		<dl class="details">
 			<dt>Hourly rate</dt>
 			<dd>${ money.Format(c.DefaultRateCents) }</dd>
 			if c.Contact != "" {
@@ -119,10 +120,10 @@ templ ClientShow(c clients.Client, projects []clients.Project, f ClientProjectFo
 				for _, p := range projects {
 					<li>
 						<span>{ p.Name }</span>
-						<span class="clients-meta">
-							{ clientProjectRate(p) }
+						<span class="clients-meta meta">
+							<span class="num">{ clientProjectRate(p) }</span>
 							if p.ArchivedAt != nil {
-								· Archived
+								<span>Archived</span>
 							}
 						</span>
 						<a href={ templ.SafeURL("/projects/" + p.ID.String() + "/edit") }>Edit</a>

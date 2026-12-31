@@ -5,3 +5,4 @@
 }
 .mileage-year input { max-width: 8rem; }
 .mileage-hint { color: var(--muted); }
+.mileage-totals { font-variant-numeric: tabular-nums; }
