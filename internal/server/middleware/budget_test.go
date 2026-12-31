@@ -52,6 +52,19 @@ func TestBudgetCapsGuessingSpreadOverManyClients(t *testing.T) {
 	}
 }
 
+// Refused attempts don't count against the account, so one address can't use up
+// the account's cap and lock the owner out.
+func TestBudgetRefusedAttemptsDoNotUseUpTheAccount(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	b := middleware.NewBudget(3, 6, time.Hour, func() time.Time { return now })
+	for i := 0; i < 20; i++ {
+		b.Take("attacker", "owner@example.test")
+	}
+	if !b.Take("owner-phone", "owner@example.test") {
+		t.Error("one address's refused attempts locked the owner out")
+	}
+}
+
 func TestBudgetRefundGivesBackAGoodLogin(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	b := middleware.NewBudget(2, 4, time.Hour, func() time.Time { return now })

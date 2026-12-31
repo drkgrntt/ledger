@@ -36,6 +36,8 @@ func TestClientKey(t *testing.T) {
 		{"tunnel header beats a spoofed X-Real-IP", map[string]string{"CF-Connecting-IP": "203.0.113.7", "X-Real-IP": "198.51.100.1"}, "203.0.113.7"},
 		{"nginx header still works without the tunnel header", map[string]string{"X-Real-IP": "198.51.100.1"}, "198.51.100.1"},
 		{"garbage tunnel header falls back to X-Real-IP", map[string]string{"CF-Connecting-IP": "not-an-ip", "X-Real-IP": "198.51.100.1"}, "198.51.100.1"},
+		{"IPv6 tunnel visitors are counted per /64 block", map[string]string{"CF-Connecting-IP": "2001:db8:aaaa:bbbb:1:2:3:4"}, "2001:db8:aaaa:bbbb::/64"},
+		{"IPv6 X-Real-IP is still counted per /64 block", map[string]string{"X-Real-IP": "2001:db8:cccc:dddd:5:6:7:8"}, "2001:db8:cccc:dddd::/64"},
 		{"no headers falls back to the socket address", nil, "0.0.0.0"},
 	}
 	for _, tc := range cases {

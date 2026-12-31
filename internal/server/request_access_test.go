@@ -50,7 +50,9 @@ func TestRequestAccessOnWhenSet(t *testing.T) {
 }
 
 func TestRequestAccessInvalidURLBehavesAsUnset(t *testing.T) {
-	for _, bad := range []string{"http://x", "javascript:alert(1)", "not a url"} {
+	for _, bad := range []string{"http://x", "javascript:alert(1)", "not a url",
+		// These would add to the Content-Security-Policy.
+		"https://a;b.example.com/f", "https://a,b.example.com/f", "https://a'b.example.com/f", `https://a"b.example.com/f`, "https://a b.example.com/f"} {
 		t.Run(bad, func(t *testing.T) {
 			t.Setenv("ACCESS_FORM_URL", bad)
 			app, _ := newApp(t)

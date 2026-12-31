@@ -1,7 +1,7 @@
 package middleware
 
 import (
-	"net"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -62,13 +62,23 @@ func (l *windowLimiter) allow(key string, now time.Time) bool {
 // for any host still behind nginx. The socket address alone would always be the
 // proxy's.
 func ClientKey(c *fiber.Ctx) string {
-	if ip := net.ParseIP(strings.TrimSpace(c.Get("CF-Connecting-IP"))); ip != nil {
-		return ip.String()
+	ip := ""
+	if a, err := netip.ParseAddr(strings.TrimSpace(c.Get("CF-Connecting-IP"))); err == nil {
+		ip = a.String()
 	}
-	if ip := strings.TrimSpace(c.Get("X-Real-IP")); ip != "" {
-		return ip
+	if ip == "" {
+		ip = strings.TrimSpace(c.Get("X-Real-IP"))
 	}
-	return c.IP()
+	if ip == "" {
+		ip = c.IP()
+	}
+	// One IPv6 customer holds a whole /64, so count the block, not the address.
+	if a, err := netip.ParseAddr(ip); err == nil && a.Is6() && !a.Is4In6() {
+		if block, err := a.WithZone("").Prefix(64); err == nil {
+			return block.String()
+		}
+	}
+	return ip
 }
 
 // refund takes back one hit counted by allow.
@@ -100,12 +110,11 @@ func NewBudget(perPair, perKey int, window time.Duration, now func() time.Time) 
 }
 
 // Take counts an attempt before it is made, so a burst can't slip past the cap.
-// It reports false when this client or the account has none left.
+// It reports false when this client or the account has none left. A client that
+// is already refused doesn't use up the account's allowance.
 func (b *Budget) Take(client, key string) bool {
 	now := b.now()
-	okPair := b.perPair.allow(client+"|"+key, now)
-	okKey := b.perKey.allow(key, now)
-	return okPair && okKey
+	return b.perPair.allow(client+"|"+key, now) && b.perKey.allow(key, now)
 }
 
 // Refund returns an attempt that turned out to be good.

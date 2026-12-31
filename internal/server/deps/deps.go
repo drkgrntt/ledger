@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"ledger/internal/auth"
@@ -54,7 +55,8 @@ func accessFormURL(raw string) string {
 		return ""
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
+	// A quote, comma or semicolon in the host would add a directive to the CSP.
+	if err != nil || u.Scheme != "https" || u.Host == "" || strings.ContainsAny(u.Host, "'\";,") {
 		slog.Warn("request access is off: ACCESS_FORM_URL must be an absolute https URL")
 		return ""
 	}
