@@ -20,6 +20,8 @@ A multi-tenant replacement for FreshBooks: time, clients, invoices, expenses, mi
 
 ## Tenancy rules
 
+`internal/apperr`, `internal/orgctx`, `internal/database` and the SQL lint are thin wrappers over `github.com/drkgrntt/appkit`; change shared behavior there.
+
 Docs do not prevent mistakes, tests do. These are enforced by `internal/database/tenancy_test.go`, `sqllint_test.go` and `internal/server/tenancy_test.go`. If a rule and a test disagree, change the test only with the owner's say-so. Design and history: `docs/multi-tenant-plan.md`.
 
 1. Every owned table has `org_id uuid NOT NULL`. A new table is either owned

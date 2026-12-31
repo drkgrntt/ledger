@@ -5,49 +5,43 @@ package orgctx
 
 import (
 	"context"
-	"errors"
 
 	"github.com/google/uuid"
+
+	"github.com/drkgrntt/appkit/orgctx"
 )
 
 // ErrNoOrg means the context has no org. Callers fail the request rather than
 // guess one.
-var ErrNoOrg = errors.New("no org in context")
+var ErrNoOrg = orgctx.ErrNoOrg
 
-type key struct{}
+// Choice is an org the signed-in user can switch to, for the page's org menu.
+type Choice = orgctx.Choice
 
 // With returns a context that works in org.
-func With(ctx context.Context, org uuid.UUID) context.Context {
-	return context.WithValue(ctx, key{}, org)
+func With(ctx context.Context, org uuid.UUID) context.Context { return orgctx.With(ctx, org) }
+
+// From returns the org, or ErrNoOrg.
+func From(ctx context.Context) (uuid.UUID, error) { return orgctx.From(ctx) }
+
+// WithChoices adds the user's orgs for the layout to show.
+func WithChoices(ctx context.Context, choices []Choice) context.Context {
+	return orgctx.WithChoices(ctx, choices)
 }
 
-// From returns the org, or ErrNoOrg. A nil org counts as missing.
-func From(ctx context.Context) (uuid.UUID, error) {
-	org, ok := ctx.Value(key{}).(uuid.UUID)
-	if !ok || org == uuid.Nil {
-		return uuid.Nil, ErrNoOrg
-	}
-	return org, nil
-}
+// Choices returns the orgs to show in the menu, or none.
+func Choices(ctx context.Context) []Choice { return orgctx.Choices(ctx) }
 
-type userKey struct{}
+// IsOwner only decides what the page shows; RequireOwner decides what is allowed.
+func IsOwner(ctx context.Context) bool { return orgctx.IsOwner(ctx) }
 
-// WithUser adds the person working, for records that belong to one person (a
-// running timer). For an API token it is the token's maker, else the org's
-// oldest owner.
+// WithUser adds the person acting.
 func WithUser(ctx context.Context, user uuid.UUID) context.Context {
-	return context.WithValue(ctx, userKey{}, user)
+	return orgctx.WithUser(ctx, user)
 }
 
-// UserFrom returns the person working, or ErrNoOrg-style failure: a missing
-// user is an error, never a default.
-func UserFrom(ctx context.Context) (uuid.UUID, error) {
-	user, ok := ctx.Value(userKey{}).(uuid.UUID)
-	if !ok || user == uuid.Nil {
-		return uuid.Nil, ErrNoUser
-	}
-	return user, nil
-}
+// UserFrom returns the person working: a missing user is an error, never a default.
+func UserFrom(ctx context.Context) (uuid.UUID, error) { return orgctx.UserFrom(ctx) }
 
 // ErrNoUser means the context has no user.
-var ErrNoUser = errors.New("no user in context")
+var ErrNoUser = orgctx.ErrNoUser
