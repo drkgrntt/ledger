@@ -92,7 +92,7 @@ templ logoutForm() {
 templ Layout(title, active string) {
 	@document(title) {
 		<header class="topbar">
-			<a class="brand" href="/">ledger</a>
+			<a class="brand" href="/"><img src={ asset("icons/icon-192.png") } alt="" width="28" height="28"/>ledger</a>
 			<nav class="nav wide-only" aria-label="Main">
 				@navLinks(active)
 			</nav>

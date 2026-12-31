@@ -61,18 +61,7 @@ h1 { font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.02em; margin: 0; }
   border-bottom: 1px solid var(--border);
 }
 .brand { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 1.125rem; font-weight: 700; letter-spacing: -0.01em; text-decoration: none; color: var(--text); }
-/* The mark: ruled ledger lines with a margin rule. */
-.brand::before {
-  content: "";
-  width: 1.125rem;
-  height: 1rem;
-  background:
-    linear-gradient(var(--accent), var(--accent)) 0 0 / 100% 2px,
-    linear-gradient(var(--accent), var(--accent)) 0 7px / 100% 2px,
-    linear-gradient(var(--accent), var(--accent)) 0 14px / 100% 2px,
-    linear-gradient(var(--accent), var(--accent)) 4px 0 / 2px 100%;
-  background-repeat: no-repeat;
-}
+.brand img { border-radius: 6px; }
 
 /* min-width and overflow keep a long bar from widening the page. */
 .nav { display: flex; flex: 1; align-self: stretch; min-width: 0; overflow-x: auto; }
