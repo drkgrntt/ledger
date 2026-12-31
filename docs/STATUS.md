@@ -7,7 +7,7 @@ notes go in `docs/PRIVATE.md` (gitignored).
 
 Built and deployed. Moving off FreshBooks is in progress.
 
-## Feedback link (branch `desk-feedback`, not merged, not deployed)
+## Feedback link (merged and deployed 2026-12-30)
 
 `GET /feedback` sends a signed-in user to the desk app with their email sealed in a short-lived token. Hidden and 404 unless `DESK_URL`, `DESK_PROJECT_ID` and `DESK_SECRET` are all set. No migration. Tests: `internal/server/feedback_test.go`.
 
