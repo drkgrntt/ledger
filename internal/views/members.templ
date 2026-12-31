@@ -44,7 +44,7 @@ templ Members(d MembersData) {
 										<option value="owner" selected?={ m.Role == "owner" }>owner</option>
 										<option value="member" selected?={ m.Role == "member" }>member</option>
 									</select>
-									<button type="submit">Change role</button>
+									<button type="submit" class="button-quiet">Change role</button>
 									<a href={ templ.SafeURL("/settings/members/" + m.UserID.String() + "/remove") }>Remove</a>
 								</form>
 							}

@@ -20,26 +20,65 @@ templ Dashboard(d DashboardData) {
 	@Layout("Dashboard", "/") {
 		@PageHeader("Dashboard")
 		@TimeRunning(d.Timer, "/")
-		<div class="report-stats">
-			@reportsStat("Outstanding", money.Format(d.Open.OutstandingCents), reportsCount(d.Open.Count, "invoice"), "/reports/outstanding")
-			@reportsStat("Overdue", money.Format(d.Open.OverdueCents), reportsCount(d.Open.OverdueCount, "invoice"), "/reports/outstanding")
-			@reportsStat("Unbilled time", money.Format(d.Unbilled.AmountCents), reports.HoursDecimal(d.Unbilled.Seconds)+" hours", "/time")
-			@reportsStat("Income this month", money.Format(d.Month.IncomeCents), d.Month.Month.Time().Format("January"), "/reports/monthly")
-			@reportsStat("Expenses this month", money.Format(d.Month.ExpenseCents), d.Month.Month.Time().Format("January"), "/expenses")
-			@reportsStat("Income this year", money.Format(d.YearIncomeCents), d.Month.Month.Time().Format("2006"), "/reports")
-			@reportsStat("Expenses this year", money.Format(d.YearExpenseCents), d.Month.Month.Time().Format("2006"), "/reports")
+		@dashboardStatement(d)
+		<h2>Still to collect</h2>
+		<ul class="items">
+			@dashboardOwed("Unbilled time", reports.HoursDecimal(d.Unbilled.Seconds)+" hours", money.Format(d.Unbilled.AmountCents), "/time", false)
+			@dashboardOwed("Outstanding", reportsCount(d.Open.Count, "invoice"), money.Format(d.Open.OutstandingCents), "/reports/outstanding", false)
+			@dashboardOwed("Overdue", reportsCount(d.Open.OverdueCount, "invoice"), money.Format(d.Open.OverdueCents), "/reports/outstanding", d.Open.OverdueCount > 0)
+		</ul>
+		<div class="section-head">
+			<h2>Last 12 months</h2>
+			<p class="muted meta">
+				<span>Income { money.Format(sumMonths(d.Months).IncomeCents) }</span>
+				<span>Expenses { money.Format(sumMonths(d.Months).ExpenseCents) }</span>
+			</p>
 		</div>
-		<h2>Last 12 months</h2>
 		@reportsChart(d.Months)
 		@reportsMonthTable(d.Months)
 		<script src={ asset("js/time.js") } defer></script>
 	}
 }
 
-templ reportsStat(label, value, detail, href string) {
-	<a class="report-stat" href={ templ.SafeURL(href) }>
-		<span class="report-stat-label">{ label }</span>
-		<span class="report-stat-value">{ value }</span>
-		<span class="report-stat-label">{ detail }</span>
-	</a>
+// dashboardStatement is this month and this year, ruled like a ledger page.
+templ dashboardStatement(d DashboardData) {
+	<div class="table-wrap statement">
+		<table>
+			<thead>
+				<tr><td></td><th scope="col" class="num">Income</th><th scope="col" class="num">Expenses</th><th scope="col" class="num">Net</th></tr>
+			</thead>
+			<tbody>
+				<tr>
+					<th scope="row">{ d.Month.Month.Time().Format("January") }</th>
+					<td class="num"><a href="/reports/monthly">{ money.Format(d.Month.IncomeCents) }</a></td>
+					<td class="num"><a href="/expenses">{ money.Format(d.Month.ExpenseCents) }</a></td>
+					<td class="num">{ money.Format(d.Month.IncomeCents - d.Month.ExpenseCents) }</td>
+				</tr>
+				<tr>
+					<th scope="row">{ d.Month.Month.Time().Format("2006") }</th>
+					<td class="num"><a href="/reports">{ money.Format(d.YearIncomeCents) }</a></td>
+					<td class="num"><a href="/reports">{ money.Format(d.YearExpenseCents) }</a></td>
+					<td class="num">{ money.Format(d.YearIncomeCents - d.YearExpenseCents) }</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+}
+
+templ dashboardOwed(label, detail, amount, href string, overdue bool) {
+	<li class="item">
+		<div class="item-body">
+			<a href={ templ.SafeURL(href) }>{ label }</a>
+			<p class="muted">{ detail }</p>
+		</div>
+		<span class={ "num", templ.KV("overdue", overdue) }>{ amount }</span>
+	</li>
+}
+
+func sumMonths(months []reports.MonthTotal) (t reports.MonthTotal) {
+	for _, m := range months {
+		t.IncomeCents += m.IncomeCents
+		t.ExpenseCents += m.ExpenseCents
+	}
+	return t
 }

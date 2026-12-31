@@ -1,31 +1,38 @@
 /* Mobile first: the base rules target a 375px screen. */
 :root {
   color-scheme: light dark;
-  --bg: #f7f7f5;
+  --bg: #f1f4f4;
   --surface: #ffffff;
-  --text: #1c1c1a;
-  --muted: #62625c;
-  --border: #d9d9d3;
-  --accent: #0a7f7b;
+  --sunken: #e8eded;
+  --text: #15201f;
+  --muted: #54625f;
+  --border: #d8e0df;
+  --accent: #2e6b38;
+  --accent-soft: #e0efe2;
   --accent-text: #ffffff;
   --danger: #b3261e;
+  --danger-soft: #fbe9e7;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 1rem;
   --space-4: 1.5rem;
   --radius: 6px;
+  --radius-panel: 10px;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #141416;
-    --surface: #1e1e22;
-    --text: #ececea;
-    --muted: #a3a39c;
-    --border: #36363c;
-    --accent: #5ee6dc;
-    --accent-text: #04201e;
-    --danger: #ff8a80;
+    --bg: #111516;
+    --surface: #191f20;
+    --sunken: #222a2b;
+    --text: #e8eeed;
+    --muted: #9aaaa8;
+    --border: #2c3637;
+    --accent: #8fd598;
+    --accent-soft: #1b3a20;
+    --accent-text: #06220c;
+    --danger: #ff9a90;
+    --danger-soft: #3d201e;
   }
 }
 
@@ -36,37 +43,57 @@ body {
   background: var(--bg);
   color: var(--text);
   font: 100%/1.5 system-ui, sans-serif;
+  /* Long URLs and emails must not widen the page. */
+  overflow-wrap: break-word;
 }
 
 a { color: var(--accent); }
-h1 { font-size: 1.5rem; margin: 0; }
+h1 { font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.02em; margin: 0; }
 
 .topbar {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: var(--space-2) var(--space-3);
-  background: var(--surface);
-}
-.brand { font-weight: 700; text-decoration: none; color: var(--text); }
-
-.nav {
-  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 3.5rem;
+  padding: 0 var(--space-3);
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  padding: 0 var(--space-2);
 }
+.brand { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 1.125rem; font-weight: 700; letter-spacing: -0.01em; text-decoration: none; color: var(--text); }
+/* The mark: ruled ledger lines with a margin rule. */
+.brand::before {
+  content: "";
+  width: 1.125rem;
+  height: 1rem;
+  background:
+    linear-gradient(var(--accent), var(--accent)) 0 0 / 100% 2px,
+    linear-gradient(var(--accent), var(--accent)) 0 7px / 100% 2px,
+    linear-gradient(var(--accent), var(--accent)) 0 14px / 100% 2px,
+    linear-gradient(var(--accent), var(--accent)) 4px 0 / 2px 100%;
+  background-repeat: no-repeat;
+}
+
+/* min-width and overflow keep a long bar from widening the page. */
+.nav { display: flex; flex: 1; align-self: stretch; min-width: 0; overflow-x: auto; }
 .nav a {
-  padding: var(--space-2);
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-2);
+  font-size: 0.9375rem;
   white-space: nowrap;
   text-decoration: none;
   color: var(--muted);
-  border-bottom: 2px solid transparent;
+  border-block: 3px solid transparent;
 }
-.nav a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); }
+.nav a:hover { color: var(--text); }
+.nav a[aria-current="page"] { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+.account { display: flex; align-items: center; gap: var(--space-2); }
+.account form { margin: 0; }
+.account button { min-height: 2.25rem; border-color: transparent; color: var(--muted); }
 
-/* Below 48rem the nine sections don't fit in a row. No script: the menu is a
-   <details>. */
+/* Below 72rem the nine sections don't fit in the header row. No script: the menu
+   is a <details>. */
 .menu { display: none; position: relative; }
 .menu summary {
   display: flex;
@@ -74,6 +101,8 @@ h1 { font-size: 1.5rem; margin: 0; }
   justify-content: center;
   width: 2.75rem;
   height: 2.75rem;
+  padding: 0;
+  color: var(--text);
   list-style: none;
   cursor: pointer;
   font-size: 1.5rem;
@@ -107,14 +136,14 @@ h1 { font-size: 1.5rem; margin: 0; }
 .menu-panel a[aria-current="page"] { border-left-color: var(--accent); font-weight: 600; }
 .menu-panel form { margin-top: var(--space-2); }
 .menu-panel button { width: 100%; }
-@media (max-width: 47.99rem) {
-  .nav, .topbar-logout { display: none; }
+@media (max-width: 71.99rem) {
+  .wide-only, .nav.wide-only { display: none; }
   .menu { display: block; }
-  .topbar { border-bottom: 1px solid var(--border); }
 }
 
-.page { max-width: 64rem; margin: 0 auto; padding: var(--space-3); }
-.page-narrow { max-width: 22rem; padding-top: var(--space-4); }
+.page { max-width: 62rem; margin: 0 auto; padding: var(--space-4) var(--space-3) 4rem; }
+.page-narrow { max-width: 24rem; margin-top: min(12vh, 6rem); padding: var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); }
+.page-narrow > h1 { margin-bottom: var(--space-4); }
 
 .page-header {
   display: flex;
@@ -122,13 +151,19 @@ h1 { font-size: 1.5rem; margin: 0; }
   gap: var(--space-2);
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--space-4);
 }
+/* A flex item only shrinks below its longest word with these. */
+.page-header h1 { min-width: 0; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
-.form { display: flex; flex-direction: column; gap: var(--space-3); }
+.form { display: flex; flex-direction: column; gap: var(--space-3); max-width: 36rem; padding: var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); }
+.page-narrow .form { padding: 0; border: 0; }
+.form .form { max-width: none; padding: 0; margin: 0; background: none; border: 0; }
+/* On a record page the add forms line up with the lists under them. */
+h2 ~ .form, details > .form { max-width: none; margin-bottom: var(--space-3); }
 .field { display: flex; flex-direction: column; gap: var(--space-1); }
-.field label { font-size: 0.875rem; color: var(--muted); }
+.field label { font-size: 0.875rem; font-weight: 600; }
 
 /* 16px inputs stop iOS from zooming on focus. */
 input, select, textarea {
@@ -142,8 +177,11 @@ input, select, textarea {
 }
 input[type="checkbox"], input[type="radio"] { width: auto; }
 
+button:hover, .button:hover { filter: brightness(1.08); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button, .button {
   font: inherit;
+  font-weight: 600;
   cursor: pointer;
   min-height: 2.75rem;
   padding: var(--space-2) var(--space-3);
@@ -156,7 +194,8 @@ button, .button {
   align-items: center;
   justify-content: center;
 }
-.button-quiet { background: transparent; color: var(--text); border-color: var(--border); }
+.button-quiet { background: var(--surface); color: var(--text); border-color: var(--border); font-weight: 400; }
+.button-quiet:hover { background: var(--sunken); filter: none; }
 .button-danger { background: transparent; color: var(--danger); border-color: var(--danger); }
 
 .error {
@@ -165,15 +204,17 @@ button, .button {
   border-radius: var(--radius);
   padding: var(--space-2) var(--space-3);
 }
-.empty { color: var(--muted); text-align: center; padding: var(--space-4) 0; }
+.empty { color: var(--muted); text-align: center; margin: 0; padding: var(--space-4) var(--space-3); border: 1px dashed var(--border); border-radius: var(--radius-panel); }
 
 .table-wrap {
   overflow-x: auto;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-panel);
 }
 table { width: 100%; border-collapse: collapse; }
+thead tr { background: var(--sunken); }
+thead th { font-size: 0.875rem; color: var(--muted); }
 th, td {
   padding: var(--space-2) var(--space-3);
   text-align: left;
@@ -203,12 +244,45 @@ tbody tr:last-child td { border-bottom: 0; }
   .stack-list td:empty { display: none; }
 }
 
-.link-list { list-style: none; padding: 0; }
-.link-list a { display: block; padding: var(--space-3) 0; border-bottom: 1px solid var(--border); }
+.link-list a { display: block; padding: 0.75rem var(--space-3); border-bottom: 1px solid var(--border); color: var(--text); font-weight: 600; text-decoration: none; }
+.link-list li:last-child a { border-bottom: 0; }
+.link-list a:hover { color: var(--accent); }
+
+h2 { font-size: 1.125rem; margin: 2rem 0 var(--space-2); }
+/* A list heading with what the list adds up to. */
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+.section-head .muted { font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); font-size: 0.875rem; margin: 0; }
+.meta { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-3); }
+.overdue { color: var(--danger); background: var(--danger-soft); font-weight: 600; padding: 0 var(--space-2); border-radius: var(--radius); }
+
+/* Lists that group are one panel with ruled rows. */
+.items, .link-list, .clients-list, .time-list, .expense-receipts { list-style: none; padding: 0; margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); }
+.item {
+  display: flex;
+  gap: var(--space-3);
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.75rem var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+.item:last-child { border-bottom: 0; }
+.item-body > a, .item > a { color: var(--text); font-weight: 600; text-decoration: none; }
+.item-body > a:hover { color: var(--accent); text-decoration: underline; }
+.item > .num { font-size: 1.125rem; }
+.item-body { min-width: 0; overflow-wrap: anywhere; }
+.text { margin: 0; white-space: pre-wrap; }
+
+.details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-3); padding: var(--space-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); }
+.details dt { color: var(--muted); }
+.details dd { margin: 0; overflow-wrap: anywhere; }
+
+summary { cursor: pointer; padding: var(--space-2) 0; color: var(--accent); }
 
 /* Fingers need bigger targets than a line of text. */
 @media (pointer: coarse) {
-  .brand, .nav a, td a, summary:not([aria-label]), .report-tabs a, .report-years a, .time-row-foot a, .expense-receipts a, .clients-list a, .actions a {
+  .brand { min-height: 2.75rem; }
+  td a, summary:not([aria-label]), .report-tabs a, .report-years a, .time-row-foot a, .expense-receipts a, .clients-list a, .actions a {
     display: inline-block;
     padding-block: 0.625rem;
   }

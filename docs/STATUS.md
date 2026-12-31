@@ -7,6 +7,10 @@ notes go in `docs/PRIVATE.md` (gitignored).
 
 Built and deployed. Moving off FreshBooks is in progress.
 
+## Design pass (branch `design`, 2026-12-30, not committed, not deployed)
+
+Styles and layout only, matching pipeline with a green accent: one-row header (menu below 72rem, was 48rem), lists in ruled panels, one primary button per page, and the dashboard's stat cards replaced by a month/year statement plus a "Still to collect" list. No routes or migrations. The PWA icons still use the old teal.
+
 ## Form defaults and browser timezone (branch `ux-pass`, 2026-12-30, not committed, not deployed)
 
 New records preselect the only client or category, create forms focus their main field, a saved time entry or expense from another month or year lands on a list showing it, and archiving a project asks first. Web requests use the browser's timezone (`tz` cookie, `static/js/tz.js`); `middleware.BrowserZone` puts it in the context and `dates.LocationOr` reads it. No migration. Tests: `internal/server/ux_defaults_test.go`, `timezone_test.go`.

@@ -67,11 +67,11 @@ func timeHours(secs int64) string {
 	return timetracking.FormatDuration(secs - secs%60)
 }
 
-func timeTitle(e timetracking.Entry) string {
-	if e.ProjectName == "" {
-		return e.ClientName
+templ timeTitle(e timetracking.Entry) {
+	<span>{ e.ClientName }</span>
+	if e.ProjectName != "" {
+		<span class="time-project">{ e.ProjectName }</span>
 	}
-	return e.ClientName + " · " + e.ProjectName
 }
 
 templ timeClientSelect(prefix, selected string, list []clients.Client) {
@@ -127,7 +127,9 @@ templ TimeRunning(t TimeTimer, back string) {
 	if t.Entry != nil {
 		<section class="time-running" aria-label="Running timer">
 			<div class="time-clock" data-time-elapsed={ strconv.FormatInt(t.Elapsed, 10) }>{ timeClock(t.Elapsed) }</div>
-			<div class="time-title">{ timeTitle(*t.Entry) }</div>
+			<div class="time-title meta">
+				@timeTitle(*t.Entry)
+			</div>
 			if t.Entry.Note != "" {
 				<div class="time-note">{ t.Entry.Note }</div>
 			}
@@ -157,7 +159,7 @@ templ Time(p TimePage) {
 				@timePickerFields("timer", p.Start, p.Pickers)
 				@timeNoteField("timer", p.Start.Note)
 				<div class="actions">
-					<button type="submit">Start timer</button>
+					<button type="submit" class={ templ.KV("button-quiet", p.Timer.Entry != nil || p.NewError != "") }>Start timer</button>
 				</div>
 			</form>
 		</details>
@@ -167,7 +169,7 @@ templ Time(p TimePage) {
 			<form class="form" method="post" action="/time">
 				@timeEntryFields(p.New, p.Pickers)
 				<div class="actions">
-					<button type="submit">Save entry</button>
+					<button type="submit" class={ templ.KV("button-quiet", p.NewError == "") }>Save entry</button>
 				</div>
 			</form>
 		</details>
@@ -225,7 +227,9 @@ templ Time(p TimePage) {
 templ timeRow(e timetracking.Entry) {
 	<li>
 		<div class="time-row-head">
-			<span class="time-title">{ timeTitle(e) }</span>
+			<span class="time-title meta">
+				@timeTitle(e)
+			</span>
 			<span class="time-duration">
 				if e.Running() {
 					Running
@@ -238,16 +242,16 @@ templ timeRow(e timetracking.Entry) {
 			<div class="time-note">{ e.Note }</div>
 		}
 		<div class="time-row-foot">
-			<span>
-				{ e.WorkDate.String() }
+			<span class="meta">
+				<span>{ e.WorkDate.String() }</span>
 				if !e.Billable {
-					· Not billable
+					<span>Not billable</span>
 				}
 				if e.Locked() {
-					· Invoiced
+					<span>Invoiced</span>
 				}
 				if e.DurationSeconds > timetracking.MaxDuration {
-					· <strong class="time-long">Over 24h, please fix</strong>
+					<strong class="overdue">Over 24h, please fix</strong>
 				}
 			</span>
 			if !e.Locked() && !e.Running() {

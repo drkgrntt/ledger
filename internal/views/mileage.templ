@@ -29,11 +29,13 @@ templ MileageTrips(v MileageList) {
 		@ErrorMessage(v.Error)
 		<form method="get" action="/mileage" class="mileage-year">
 			@FormField("Year", "year", "number", v.Year, templ.Attributes{"min": "1900", "max": "9999"})
-			<button type="submit">Show</button>
+			<button type="submit" class="button-quiet">Show</button>
 		</form>
 		if v.Error == "" {
-			<p class="mileage-totals">
-				{ strconv.Itoa(v.Page.Count) } { plural(v.Page.Count, "trip") } · <strong>{ v.Page.Miles } miles</strong> · deduction <strong>{ money.Format(v.Deduction.TotalCents) }</strong>
+			<p class="mileage-totals meta">
+				<span>{ strconv.Itoa(v.Page.Count) } { plural(v.Page.Count, "trip") }</span>
+				<strong>{ v.Page.Miles } miles</strong>
+				<span>deduction <strong>{ money.Format(v.Deduction.TotalCents) }</strong></span>
 			</p>
 			if v.Deduction.HasUnrated {
 				<p class="error">

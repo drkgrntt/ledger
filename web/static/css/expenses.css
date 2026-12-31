@@ -18,12 +18,14 @@
   padding: var(--space-3) 0;
 }
 
-.expense-receipts { list-style: none; padding: 0; }
+.expense-totals { font-variant-numeric: tabular-nums; }
+.expense-receipts { margin-bottom: var(--space-3); }
 .expense-receipts li {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-3);
-  padding: var(--space-2) 0;
+  padding: 0.75rem var(--space-3);
   border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
+.expense-receipts li:last-child { border-bottom: 0; }
