@@ -187,3 +187,12 @@ func (s *Service) CreateUserInOrg(ctx context.Context, email, password string, o
 	}
 	return id, nil
 }
+
+// Email is the address an account signs in with.
+func (s *Service) Email(ctx context.Context, userID uuid.UUID) (string, error) {
+	var email string
+	if err := s.db.QueryRowContext(ctx, `SELECT email FROM users WHERE id = $1`, userID).Scan(&email); err != nil {
+		return "", fmt.Errorf("find email: %w", err)
+	}
+	return email, nil
+}

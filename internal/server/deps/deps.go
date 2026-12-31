@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"ledger/internal/auth"
+	"ledger/internal/desk"
 	"ledger/internal/mail"
 	"ledger/internal/settings"
 )
@@ -28,6 +29,7 @@ type Deps struct {
 	// TurnstileSiteKey is the public key of the human check on that form. "" leaves
 	// the check off, which the forms service refuses if it requires one.
 	TurnstileSiteKey string
+	Desk             *desk.Link // nil hides the Feedback link
 }
 
 // New wires the standard dependencies with the real clock.
@@ -41,6 +43,7 @@ func New(db *sql.DB, secureCookies bool) Deps {
 		Mail:             mail.FromEnv(),
 		AccessFormURL:    accessFormURL(os.Getenv("ACCESS_FORM_URL")),
 		TurnstileSiteKey: os.Getenv("TURNSTILE_SITE_KEY"),
+		Desk:             desk.FromEnv(),
 	}
 }
 

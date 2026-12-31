@@ -7,7 +7,11 @@ notes go in `docs/PRIVATE.md` (gitignored).
 
 Built and deployed. Moving off FreshBooks is in progress.
 
-## Request access (branch `request-access`, not merged, not deployed)
+## Feedback link (branch `desk-feedback`, not merged, not deployed)
+
+`GET /feedback` sends a signed-in user to the desk app with their email sealed in a short-lived token. Hidden and 404 unless `DESK_URL`, `DESK_PROJECT_ID` and `DESK_SECRET` are all set. No migration. Tests: `internal/server/feedback_test.go`.
+
+## Request access (merged and deployed 2026-12-30)
 
 Signed-out "Request access" page at `/request-access`, shown only when `ACCESS_FORM_URL` is an https URL. The form posts to that external service; the app stores nothing and adds no POST route. Only that page's CSP allows the form origin. Tests: `internal/server/request_access_test.go`. The public-route list in `internal/server/middleware/auth.go` and the allowlist in `server_test.go` now include `/request-access`.
 

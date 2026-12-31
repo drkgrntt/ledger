@@ -14,6 +14,7 @@ import (
 	"ledger/internal/server/controllers"
 	"ledger/internal/server/deps"
 	"ledger/internal/server/middleware"
+	"ledger/internal/views"
 	"ledger/web"
 )
 
@@ -51,6 +52,7 @@ func New(d deps.Deps, baseURL string) (*fiber.App, error) {
 	app.Use("/static", filesystem.New(filesystem.Config{Root: http.FS(static)}),
 		func(*fiber.Ctx) error { return fiber.ErrNotFound })
 
+	views.FeedbackOn = d.Desk != nil
 	controllers.Mount(app, d)
 	mountMCP(app, d, baseURL)
 	return app, nil
