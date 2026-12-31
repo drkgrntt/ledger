@@ -20,7 +20,7 @@ A multi-tenant replacement for FreshBooks: time, clients, invoices, expenses, mi
 
 ## Tenancy rules
 
-`internal/apperr`, `internal/orgctx`, `internal/database`, the SQL lint and the rate limit, header and origin middleware are thin wrappers over `github.com/drkgrntt/appkit`; change shared behavior there.
+`internal/apperr`, `internal/orgctx`, `internal/database`, the SQL lint and the rate limit, header and origin middleware are thin wrappers over `github.com/drkgrntt/appkit`; change shared behavior there. Password hashing, sign-in, change and reset use its `password` package; ending sessions and the demo refusal stay in `internal/auth`.
 
 Docs do not prevent mistakes, tests do. These are enforced by `internal/database/tenancy_test.go`, `sqllint_test.go` and `internal/server/tenancy_test.go`. If a rule and a test disagree, change the test only with the owner's say-so. Design and history: `docs/multi-tenant-plan.md`.
 

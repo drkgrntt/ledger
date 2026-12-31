@@ -5,58 +5,18 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/mail"
-	"strings"
 
+	passwords "github.com/drkgrntt/appkit/password"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-	"golang.org/x/crypto/bcrypt"
 
 	"ledger/internal/apperr"
 	"ledger/internal/demo"
 )
 
-const (
-	minPassword = 8
-	maxPassword = 72 // bcrypt ignores anything longer
-	bcryptCost  = 12
-)
-
-// dummyHash is compared when the email is unknown, so that a login takes as
-// long as a wrong password does and doesn't reveal which emails exist.
-var dummyHash = func() []byte {
-	h, err := bcrypt.GenerateFromPassword([]byte("no account has this password"), bcryptCost)
-	if err != nil {
-		panic(err)
-	}
-	return h
-}()
-
 // Authenticate returns the user's id, or ErrBadLogin.
 func (s *Service) Authenticate(ctx context.Context, email, password string) (uuid.UUID, error) {
-	var (
-		id    uuid.UUID
-		hash  []byte
-		found = true
-	)
-	err := s.db.QueryRowContext(ctx,
-		`SELECT id, password_hash FROM users WHERE lower(email) = lower($1)`,
-		strings.TrimSpace(email)).Scan(&id, &hash)
-	if errors.Is(err, sql.ErrNoRows) {
-		found, hash = false, dummyHash
-	} else if err != nil {
-		return uuid.Nil, fmt.Errorf("find user: %w", err)
-	}
-
-	tooLong := len(password) > maxPassword
-	if tooLong {
-		password = password[:maxPassword]
-	}
-	match := bcrypt.CompareHashAndPassword(hash, []byte(password)) == nil
-	if !found || !match || tooLong {
-		return uuid.Nil, ErrBadLogin
-	}
-	return id, nil
+	return passwords.Authenticate(ctx, s.db, email, password)
 }
 
 // ErrUserExists means CreateUser found the email already in use. It never
@@ -66,32 +26,16 @@ var ErrUserExists = errors.New("a user with that email already exists")
 // ErrNoUser means SetPassword found no account with that email.
 var ErrNoUser = errors.New("no user with that email")
 
-// checkLogin validates an email and password and hashes the password.
-func checkLogin(email, password string) (string, []byte, error) {
-	email = strings.TrimSpace(email)
-	if a, err := mail.ParseAddress(email); err != nil || a.Address != email {
-		return "", nil, apperr.Invalid("Enter a valid email address.")
-	}
-	if len(password) < minPassword || len(password) > maxPassword {
-		return "", nil, apperr.Invalid(fmt.Sprintf("Password must be %d to %d bytes.", minPassword, maxPassword))
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcryptCost)
-	if err != nil {
-		return "", nil, fmt.Errorf("hash password: %w", err)
-	}
-	return email, hash, nil
-}
-
 // CreateUser makes a new account and nothing else. An email that is already
 // taken is ErrUserExists and the existing account is left exactly as it was.
 func (s *Service) CreateUser(ctx context.Context, email, password string) (uuid.UUID, error) {
-	email, hash, err := checkLogin(email, password)
+	email, hash, err := passwords.HashLogin(email, password)
 	if err != nil {
 		return uuid.Nil, err
 	}
 	var id uuid.UUID
 	err = s.db.QueryRowContext(ctx,
-		`INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id`, email, string(hash)).Scan(&id)
+		`INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id`, email, hash).Scan(&id)
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "23505" {
 		return uuid.Nil, ErrUserExists
@@ -105,30 +49,13 @@ func (s *Service) CreateUser(ctx context.Context, email, password string) (uuid.
 // SetPassword changes one existing account's password and signs that account
 // out everywhere. Other accounts, and every org's API tokens, are untouched.
 func (s *Service) SetPassword(ctx context.Context, email, password string) error {
-	email, hash, err := checkLogin(email, password)
-	if err != nil {
-		return err
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var id uuid.UUID
-	err = tx.QueryRowContext(ctx,
-		`UPDATE users SET password_hash = $2, updated_at = now() WHERE lower(email) = lower($1) RETURNING id`,
-		email, string(hash)).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
+	_, err := passwords.Reset(ctx, s.db, email, password, "update user", func(ctx context.Context, tx *sql.Tx, id uuid.UUID) error {
+		return endSessions(ctx, tx, id)
+	})
+	if errors.Is(err, passwords.ErrNoUser) {
 		return ErrNoUser
 	}
-	if err != nil {
-		return fmt.Errorf("update user: %w", err)
-	}
-	// In the same transaction as the new password: both happen or neither does.
-	if err := endSessions(ctx, tx, id); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return err
 }
 
 // endSessions signs an account out of every org. Sessions are per org, so it
@@ -164,7 +91,7 @@ func endSessions(ctx context.Context, tx *sql.Tx, userID uuid.UUID) error {
 const DemoPasswordMessage = "The demo account's password cannot be changed."
 
 // ErrWrongPassword means the current password given to ChangePassword is wrong.
-var ErrWrongPassword = errors.New("the current password is wrong")
+var ErrWrongPassword = passwords.ErrWrongPassword
 
 // ChangePassword is a signed-in user changing their own password. It needs the
 // current password, refuses a new one that is the same, and ends all of that
@@ -175,40 +102,12 @@ func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, current,
 	if userID == demo.UserID {
 		return apperr.Invalid(DemoPasswordMessage)
 	}
-	var (
-		email string
-		hash  []byte
-	)
-	err := s.db.QueryRowContext(ctx, `SELECT email, password_hash FROM users WHERE id = $1`, userID).Scan(&email, &hash)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrWrongPassword
-	}
-	if err != nil {
-		return fmt.Errorf("find user: %w", err)
-	}
-	if len(current) > maxPassword || bcrypt.CompareHashAndPassword(hash, []byte(current)) != nil {
-		return ErrWrongPassword
-	}
-	if next == current {
-		return apperr.Invalid("The new password must be different from the current one.")
-	}
-	_, newHash, err := checkLogin(email, next)
-	if err != nil {
-		return err
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1`, userID, string(newHash)); err != nil {
-		return fmt.Errorf("change password: %w", err)
-	}
-	if err := endSessions(ctx, tx, userID); err != nil {
-		return fmt.Errorf("end sessions: %w", err)
-	}
-	return tx.Commit()
+	return passwords.Change(ctx, s.db, userID, current, next, passwords.CheckEmail, func(ctx context.Context, tx *sql.Tx, userID uuid.UUID) error {
+		if err := endSessions(ctx, tx, userID); err != nil {
+			return fmt.Errorf("end sessions: %w", err)
+		}
+		return nil
+	})
 }
 
 // CreateUserInOrg makes an account and puts it in an org in one step, so a bad
@@ -217,7 +116,7 @@ func (s *Service) CreateUserInOrg(ctx context.Context, email, password string, o
 	if role != RoleOwner && role != RoleMember {
 		return uuid.Nil, apperr.Invalid("A role is owner or member.")
 	}
-	email, hash, err := checkLogin(email, password)
+	email, hash, err := passwords.HashLogin(email, password)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -228,7 +127,7 @@ func (s *Service) CreateUserInOrg(ctx context.Context, email, password string, o
 	defer tx.Rollback()
 	var id uuid.UUID
 	err = tx.QueryRowContext(ctx,
-		`INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id`, email, string(hash)).Scan(&id)
+		`INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id`, email, hash).Scan(&id)
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "23505" {
 		return uuid.Nil, ErrUserExists

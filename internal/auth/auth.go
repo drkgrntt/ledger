@@ -4,10 +4,12 @@ package auth
 import (
 	"database/sql"
 	"errors"
+
+	passwords "github.com/drkgrntt/appkit/password"
 )
 
 // ErrBadLogin covers both an unknown email and a wrong password.
-var ErrBadLogin = errors.New("wrong email or password")
+var ErrBadLogin = passwords.ErrBadLogin
 
 // ErrNoSession means the token belongs to no live session.
 var ErrNoSession = errors.New("no session")
