@@ -45,6 +45,9 @@ type Expense struct {
 	TaxCents        int64
 	Note            string
 	RecurringRuleID uuid.UUID
+	PaidBy          uuid.UUID // the member who paid; uuid.Nil is the business
+	PaidByName      string
+	PaidBackOn      dates.Date
 }
 
 // Input is what the user enters. ClientID uuid.Nil means no client.
@@ -56,6 +59,8 @@ type Input struct {
 	AmountCents int64
 	TaxCents    int64
 	Note        string
+	PaidBy      uuid.UUID
+	PaidBackOn  dates.Date
 }
 
 // Filter selects expenses in an inclusive date range. Zero ids match anything.
@@ -80,16 +85,19 @@ type Page struct {
 // Joins name the org from both sides: the SQL lint counts one filter per table.
 const selectExpense = `
 	SELECT e.id, e.spent_on, e.vendor_id, COALESCE(v.name, ''), e.category_id, COALESCE(c.name, ''),
-	       e.client_id, COALESCE(cl.name, ''), e.amount_cents, e.tax_cents, e.note, e.recurring_rule_id
+	       e.client_id, COALESCE(cl.name, ''), e.amount_cents, e.tax_cents, e.note, e.recurring_rule_id,
+	       e.paid_by_user_id, COALESCE(split_part(u.email, '@', 1), ''), e.paid_back_on
 	FROM expenses e
 	LEFT JOIN vendors v ON v.id = e.vendor_id AND v.org_id = e.org_id AND e.org_id = v.org_id
 	LEFT JOIN categories c ON c.id = e.category_id AND c.org_id = e.org_id
-	LEFT JOIN clients cl ON cl.id = e.client_id AND cl.org_id = e.org_id`
+	LEFT JOIN clients cl ON cl.id = e.client_id AND cl.org_id = e.org_id
+	LEFT JOIN users u ON u.id = e.paid_by_user_id`
 
 func scanExpense(row interface{ Scan(...any) error }) (Expense, error) {
 	var e Expense
 	err := row.Scan(&e.ID, &e.SpentOn, &e.VendorID, &e.Vendor, &e.CategoryID, &e.Category,
-		&e.ClientID, &e.Client, &e.AmountCents, &e.TaxCents, &e.Note, &e.RecurringRuleID)
+		&e.ClientID, &e.Client, &e.AmountCents, &e.TaxCents, &e.Note, &e.RecurringRuleID,
+		&e.PaidBy, &e.PaidByName, &e.PaidBackOn)
 	return e, err
 }
 
@@ -160,11 +168,13 @@ func Create(ctx context.Context, db *sql.DB, in Input) (uuid.UUID, error) {
 		return uuid.Nil, err
 	}
 	var id uuid.UUID
-	err = save(ctx, db, &in, func(tx *sql.Tx, vendorID uuid.UUID) error {
+	err = save(ctx, db, uuid.Nil, &in, func(tx *sql.Tx, vendorID uuid.UUID) error {
 		return tx.QueryRowContext(ctx, `
-			INSERT INTO expenses (org_id, spent_on, vendor_id, category_id, client_id, amount_cents, tax_cents, note)
-			VALUES ($8, $1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-			in.SpentOn, vendorID, in.CategoryID, nullID(in.ClientID), in.AmountCents, in.TaxCents, in.Note, org).Scan(&id)
+			INSERT INTO expenses (org_id, spent_on, vendor_id, category_id, client_id, amount_cents, tax_cents, note,
+			       paid_by_user_id, paid_back_on)
+			VALUES ($8, $1, $2, $3, $4, $5, $6, $7, $9, $10) RETURNING id`,
+			in.SpentOn, vendorID, in.CategoryID, nullID(in.ClientID), in.AmountCents, in.TaxCents, in.Note, org,
+			nullID(in.PaidBy), in.PaidBackOn).Scan(&id)
 	})
 	return id, err
 }
@@ -175,12 +185,14 @@ func Update(ctx context.Context, db *sql.DB, id uuid.UUID, in Input) error {
 	if err != nil {
 		return err
 	}
-	return save(ctx, db, &in, func(tx *sql.Tx, vendorID uuid.UUID) error {
+	return save(ctx, db, id, &in, func(tx *sql.Tx, vendorID uuid.UUID) error {
 		res, err := tx.ExecContext(ctx, `
 			UPDATE expenses SET spent_on = $2, vendor_id = $3, category_id = $4, client_id = $5,
-			       amount_cents = $6, tax_cents = $7, note = $8
+			       amount_cents = $6, tax_cents = $7, note = $8,
+			       paid_by_user_id = $10, paid_back_on = $11
 			WHERE id = $1 AND org_id = $9`,
-			id, in.SpentOn, vendorID, in.CategoryID, nullID(in.ClientID), in.AmountCents, in.TaxCents, in.Note, org)
+			id, in.SpentOn, vendorID, in.CategoryID, nullID(in.ClientID), in.AmountCents, in.TaxCents, in.Note, org,
+			nullID(in.PaidBy), in.PaidBackOn)
 		return affected(res, err)
 	})
 }
@@ -199,12 +211,16 @@ func Delete(ctx context.Context, db *sql.DB, id uuid.UUID) error {
 	return nil
 }
 
-// save validates in, then runs write in one transaction with the vendor id.
-func save(ctx context.Context, db *sql.DB, in *Input, write func(*sql.Tx, uuid.UUID) error) error {
+// save validates in, then runs write in one transaction with the vendor id. id
+// is the expense being changed, or uuid.Nil for a new one.
+func save(ctx context.Context, db *sql.DB, id uuid.UUID, in *Input, write func(*sql.Tx, uuid.UUID) error) error {
 	if !validDate(in.SpentOn) {
 		return apperr.Invalid("Enter a date.")
 	}
 	if err := checkCharge(ctx, db, &in.Vendor, in.CategoryID, in.ClientID, in.AmountCents, in.TaxCents, &in.Note); err != nil {
+		return err
+	}
+	if err := checkPayer(ctx, db, id, in.PaidBy, in.PaidBackOn); err != nil {
 		return err
 	}
 	return inTx(ctx, db, func(tx *sql.Tx) error {

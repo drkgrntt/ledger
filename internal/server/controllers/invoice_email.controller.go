@@ -5,7 +5,9 @@ import (
 
 	"ledger/internal/apperr"
 	"ledger/internal/clients"
+	"ledger/internal/demo"
 	"ledger/internal/invoicing"
+	"ledger/internal/server/middleware"
 	"ledger/internal/views"
 )
 
@@ -56,6 +58,7 @@ func (h invoiceHandlers) renderEmail(c *fiber.Ctx, cause error) error {
 	return Render(c, views.InvoiceEmail(views.InvoiceEmailData{
 		ID: id.String(), Number: v.Number, To: e.To, Subject: e.Subject, Message: e.Message,
 		ReplyTo: biz.Email, Error: msg, Configured: h.d.Mail != nil,
+		Demo: middleware.OrgID(c) == demo.OrgID,
 	}))
 }
 

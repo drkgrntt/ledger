@@ -15,11 +15,13 @@ type ExpenseChoices struct {
 	Categories []ExpenseOption
 	Clients    []ExpenseOption
 	Vendors    []ExpenseOption
+	Payers     []ExpenseOption // empty hides "Paid by"
 }
 
 // ExpenseForm holds the fields as typed, so a rejected form keeps them.
 type ExpenseForm struct {
 	Date, Vendor, CategoryID, ClientID, Amount, Tax, Note string
+	PaidBy, PaidBackOn                                    string
 }
 
 // ExpenseList is the list page. PrevURL and NextURL are "" at the ends.
@@ -27,6 +29,7 @@ type ExpenseList struct {
 	From, To, CategoryID, VendorID, ClientID string
 	Page                                     expenses.Page
 	PrevURL, NextURL, Error                  string
+	Owed                                     []expenses.Owed
 }
 
 templ ExpensesList(v ExpenseList, c ExpenseChoices) {
@@ -35,6 +38,9 @@ templ ExpensesList(v ExpenseList, c ExpenseChoices) {
 			<a class="button" href="/expenses/new">Add expense</a>
 		}
 		@ErrorMessage(v.Error)
+		for _, o := range v.Owed {
+			<p class="meta">Owed to { o.Name }: <strong>{ money.Format(o.Cents) }</strong></p>
+		}
 		<form method="get" action="/expenses" class="expense-filters">
 			@FormField("From", "from", "date", v.From, nil)
 			@FormField("To", "to", "date", v.To, nil)
@@ -124,6 +130,15 @@ templ expenseChargeFields(vendor, categoryID, clientID, amount, tax, note string
 	</div>
 }
 
+// expensePaidFields are for someone who paid out of pocket. Recurring charges
+// don't have them.
+templ expensePaidFields(f ExpenseForm, c ExpenseChoices) {
+	if len(c.Payers) > 0 {
+		@expenseSelect("Paid by", "paid_by", f.PaidBy, "The business", c.Payers)
+		@FormField("Paid back on (leave empty until then)", "paid_back_on", "date", f.PaidBackOn, nil)
+	}
+}
+
 templ ExpensesNew(f ExpenseForm, c ExpenseChoices, message string) {
 	@Layout("Add expense", "/expenses") {
 		@PageHeader("Add expense")
@@ -131,6 +146,7 @@ templ ExpensesNew(f ExpenseForm, c ExpenseChoices, message string) {
 		<form method="post" action="/expenses" class="form">
 			@FormField("Date", "date", "date", f.Date, templ.Attributes{"required": true})
 			@expenseChargeFields(f.Vendor, f.CategoryID, f.ClientID, f.Amount, f.Tax, f.Note, c, true)
+			@expensePaidFields(f, c)
 			<p>You can attach receipts after saving.</p>
 			<button type="submit">Save</button>
 		</form>
@@ -146,6 +162,7 @@ templ ExpensesEdit(e expenses.Expense, f ExpenseForm, c ExpenseChoices, receipts
 		<form method="post" action={ templ.SafeURL("/expenses/" + e.ID.String()) } class="form">
 			@FormField("Date", "date", "date", f.Date, templ.Attributes{"required": true})
 			@expenseChargeFields(f.Vendor, f.CategoryID, f.ClientID, f.Amount, f.Tax, f.Note, c, false)
+			@expensePaidFields(f, c)
 			<button type="submit">Save</button>
 		</form>
 		<h2>Receipts</h2>

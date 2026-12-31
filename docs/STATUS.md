@@ -7,6 +7,10 @@ notes go in `docs/PRIVATE.md` (gitignored).
 
 Built and deployed. Moving off FreshBooks is in progress.
 
+## Paid by on expenses (2026-12-31, not committed, not deployed)
+
+Optional "Paid by" and "Paid back on" on an expense, with an "Owed to" line per person on the expenses page. Hidden in a one-member org. Migration `00008_expense_paid_by.sql`, so back up before deploying. Plan: `docs/paid-by-plan.md`. Tests: `internal/expenses/payers_test.go`, `internal/server/paid_by_test.go`.
+
 ## Design pass (branch `design`, 2026-12-30, not committed, not deployed)
 
 Styles and layout only, matching pipeline with a green accent: one-row header (menu below 72rem, was 48rem), lists in ruled panels, one primary button per page, and the dashboard's stat cards replaced by a month/year statement plus a "Still to collect" list. No routes or migrations. The PWA icons still use the old teal.

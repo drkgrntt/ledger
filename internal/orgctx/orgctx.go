@@ -33,7 +33,8 @@ func From(ctx context.Context) (uuid.UUID, error) {
 type userKey struct{}
 
 // WithUser adds the person working, for records that belong to one person (a
-// running timer). For an API token it is the org's oldest owner.
+// running timer). For an API token it is the token's maker, else the org's
+// oldest owner.
 func WithUser(ctx context.Context, user uuid.UUID) context.Context {
 	return context.WithValue(ctx, userKey{}, user)
 }

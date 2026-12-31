@@ -3,7 +3,7 @@ package views
 // InvoiceEmailData is the form that emails an invoice.
 type InvoiceEmailData struct {
 	ID, Number, To, Subject, Message, ReplyTo, Error string
-	Configured                                       bool
+	Configured, Demo                                 bool
 }
 
 templ InvoiceEmail(d InvoiceEmailData) {
@@ -12,7 +12,12 @@ templ InvoiceEmail(d InvoiceEmailData) {
 			<a class="button button-quiet" href={ invoiceURL(d.ID, "") }>Cancel</a>
 		}
 		@ErrorMessage(d.Error)
-		if !d.Configured {
+		if d.Demo {
+			if d.Error == "" {
+				<p>The demo account cannot send email.</p>
+			}
+			<a class="button button-quiet" href={ invoiceURL(d.ID, "/pdf") }>PDF</a>
+		} else if !d.Configured {
 			<p>Email is not configured. Download the PDF and send it yourself, then use "Mark as sent".</p>
 			<a class="button button-quiet" href={ invoiceURL(d.ID, "/pdf") }>PDF</a>
 		} else {

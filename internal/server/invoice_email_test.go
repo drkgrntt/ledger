@@ -12,12 +12,14 @@ import (
 )
 
 type stubSender struct {
-	n   int
-	err error
+	n    int
+	err  error
+	last mail.Message
 }
 
-func (s *stubSender) Send(context.Context, mail.Message) error {
+func (s *stubSender) Send(_ context.Context, m mail.Message) error {
 	s.n++
+	s.last = m
 	return s.err
 }
 
@@ -76,11 +78,20 @@ func TestInvoiceEmailPages(t *testing.T) {
 		t.Errorf("sends: %d", sender.n)
 	}
 	expect("GET", path+"?emailed=1", nil, 200, "Email sent.")
+
+	// The sender's name is the business profile's, and follows it.
+	if _, err := d.DB.Exec(`UPDATE business_settings SET name = 'Me and Jake LLC'`); err != nil {
+		t.Fatal(err)
+	}
+	expect("POST", path+"/email", form, 303)
+	if sender.last.FromName != "Me and Jake LLC" || sender.last.ReplyTo != "me@biz.example" {
+		t.Errorf("from name %q, reply to %q", sender.last.FromName, sender.last.ReplyTo)
+	}
 	expect("GET", "/invoices/zzz/email", nil, 404)
 	expect("POST", "/invoices/00000000-0000-0000-0000-000000000000/email", form, 404)
 	for _, m := range []string{"GET", "POST"} {
 		res, _ := do(t, app, m, path+"/email", opts{form: form})
-		if res.StatusCode == 200 || sender.n != 2 {
+		if res.StatusCode == 200 || sender.n != 3 {
 			t.Errorf("%s without a session: %d", m, res.StatusCode)
 		}
 	}

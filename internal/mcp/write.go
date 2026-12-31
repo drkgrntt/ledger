@@ -218,6 +218,7 @@ func (t tools) updateExpense(ctx context.Context, in expenseChange) (any, error)
 	e := expenses.Input{
 		SpentOn: old.SpentOn, Vendor: old.Vendor, CategoryID: old.CategoryID, ClientID: old.ClientID,
 		AmountCents: old.AmountCents, TaxCents: old.TaxCents, Note: old.Note,
+		PaidBy: old.PaidBy, PaidBackOn: old.PaidBackOn,
 	}
 	if in.Date != nil {
 		if e.SpentOn, err = day("date", *in.Date, old.SpentOn); err != nil {

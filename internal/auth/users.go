@@ -13,6 +13,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"ledger/internal/apperr"
+	"ledger/internal/demo"
 )
 
 const (
@@ -123,8 +124,16 @@ func (s *Service) SetPassword(ctx context.Context, email, password string) error
 	if err != nil {
 		return fmt.Errorf("update user: %w", err)
 	}
-	// Sessions are per org, so sign the account out of each org in turn. This is
-	// in the same transaction as the new password: both happen or neither does.
+	// In the same transaction as the new password: both happen or neither does.
+	if err := endSessions(ctx, tx, id, ""); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// endSessions signs an account out of every org, apart from the session holding
+// the token that hashes to keep. Sessions are per org, so it goes org by org.
+func endSessions(ctx context.Context, tx *sql.Tx, userID uuid.UUID, keep string) error {
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM orgs`)
 	if err != nil {
 		return err
@@ -143,9 +152,63 @@ func (s *Service) SetPassword(ctx context.Context, email, password string) error
 		return err
 	}
 	for _, org := range orgs {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE org_id = $1 AND user_id = $2`, org, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `
+			DELETE FROM sessions
+			WHERE org_id = $1 AND user_id = $2 AND token_hash <> $3 AND previous_token_hash IS DISTINCT FROM $3`,
+			org, userID, keep); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// DemoPasswordMessage is why the demo account keeps its password.
+const DemoPasswordMessage = "The demo account's password cannot be changed."
+
+// ErrWrongPassword means the current password given to ChangePassword is wrong.
+var ErrWrongPassword = errors.New("the current password is wrong")
+
+// ChangePassword is a signed-in user changing their own password. It needs the
+// current password, refuses a new one that is the same, and ends that account's
+// other sessions; the session holding keepToken stays. API tokens belong to an
+// org and are left alone.
+func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, keepToken, current, next string) error {
+	// The demo login is shared. SetPassword, the operator's command, still works.
+	if userID == demo.UserID {
+		return apperr.Invalid(DemoPasswordMessage)
+	}
+	var (
+		email string
+		hash  []byte
+	)
+	err := s.db.QueryRowContext(ctx, `SELECT email, password_hash FROM users WHERE id = $1`, userID).Scan(&email, &hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrWrongPassword
+	}
+	if err != nil {
+		return fmt.Errorf("find user: %w", err)
+	}
+	if len(current) > maxPassword || bcrypt.CompareHashAndPassword(hash, []byte(current)) != nil {
+		return ErrWrongPassword
+	}
+	if next == current {
+		return apperr.Invalid("The new password must be different from the current one.")
+	}
+	_, newHash, err := checkLogin(email, next)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1`, userID, string(newHash)); err != nil {
+		return fmt.Errorf("change password: %w", err)
+	}
+	if err := endSessions(ctx, tx, userID, hashToken(keepToken)); err != nil {
+		return fmt.Errorf("end other sessions: %w", err)
 	}
 	return tx.Commit()
 }

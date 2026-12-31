@@ -9,6 +9,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/adaptor"
+	"github.com/google/uuid"
 
 	"ledger/internal/apitokens"
 	"ledger/internal/auth"
@@ -47,10 +48,10 @@ func mountMCP(app *fiber.App, d deps.Deps, baseURL string) {
 		if err != nil {
 			return err
 		}
-		// A token belongs to one org. Time it logs is the org's oldest owner's,
-		// since a token is not a person.
-		// An org with no owner can still be read; only tools that log time fail.
-		owner, err := d.Auth.OldestOwner(c.UserContext(), token.OrgID)
+		// A token belongs to one org. Time it logs is its maker's.
+		// An org with nobody to credit can still be read; only tools that log time
+		// fail.
+		user, err := tokenUser(c.UserContext(), d.Auth, token)
 		if err != nil && !errors.Is(err, auth.ErrNotMember) {
 			return err
 		}
@@ -61,7 +62,7 @@ func mountMCP(app *fiber.App, d deps.Deps, baseURL string) {
 			defer cancel()
 			ctx = orgctx.With(ctx, token.OrgID)
 			if err == nil {
-				ctx = orgctx.WithUser(ctx, owner)
+				ctx = orgctx.WithUser(ctx, user)
 			}
 			handler.ServeHTTP(w, r.WithContext(mcp.WithWrite(ctx, token.CanWrite)))
 		}))(c)
@@ -69,4 +70,20 @@ func mountMCP(app *fiber.App, d deps.Deps, baseURL string) {
 	app.Get(middleware.MCPPath, serve)
 	app.Post(middleware.MCPPath, serve)
 	app.Delete(middleware.MCPPath, serve)
+}
+
+// tokenUser is who a token's work is credited to: its maker while they are
+// still in the org, else the org's oldest owner. It names a person for records
+// only; what a token may do comes from the token.
+func tokenUser(ctx context.Context, a *auth.Service, t apitokens.Token) (uuid.UUID, error) {
+	if t.CreatedByUserID != uuid.Nil {
+		_, err := a.RoleIn(ctx, t.CreatedByUserID, t.OrgID)
+		if err == nil {
+			return t.CreatedByUserID, nil
+		}
+		if !errors.Is(err, auth.ErrNotMember) {
+			return uuid.Nil, err
+		}
+	}
+	return a.OldestOwner(ctx, t.OrgID)
 }

@@ -244,6 +244,9 @@ templ timeRow(e timetracking.Entry) {
 		<div class="time-row-foot">
 			<span class="meta">
 				<span>{ e.WorkDate.String() }</span>
+				if e.LoggedBy != "" {
+					<span>Logged by { e.LoggedBy }</span>
+				}
 				if !e.Billable {
 					<span>Not billable</span>
 				}
@@ -261,9 +264,13 @@ templ timeRow(e timetracking.Entry) {
 	</li>
 }
 
-templ TimeEdit(id string, f TimeForm, p TimePickers, message string) {
+// loggedBy is "" when there is nobody to tell apart.
+templ TimeEdit(id, loggedBy string, f TimeForm, p TimePickers, message string) {
 	@Layout("Edit time", "/time") {
 		@PageHeader("Edit time")
+		if loggedBy != "" {
+			<p class="muted">Logged by { loggedBy }</p>
+		}
 		@ErrorMessage(message)
 		<form class="form" method="post" action={ templ.SafeURL("/time/" + id) }>
 			@timeEntryFields(f, p)

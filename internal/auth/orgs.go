@@ -165,8 +165,8 @@ func (s *Service) SwitchOrg(ctx context.Context, sessionID, userID, orgID uuid.U
 	return nil
 }
 
-// OldestOwner is the org's longest-standing owner. API tokens act as them
-// where a record needs a person (logged time).
+// OldestOwner is the org's longest-standing owner. An API token whose maker is
+// unknown or gone acts as them where a record needs a person (logged time).
 func (s *Service) OldestOwner(ctx context.Context, orgID uuid.UUID) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := s.db.QueryRowContext(ctx, `

@@ -44,6 +44,7 @@ type timeView struct {
 	Invoiced bool      `json:"invoiced"`
 	Running  bool      `json:"timer_running"`
 	Rate     amount    `json:"hourly_rate"`
+	LoggedBy string    `json:"logged_by,omitempty"`
 }
 
 type invoiceView struct {
@@ -105,10 +106,17 @@ type expenseView struct {
 	Amount   amount    `json:"amount"`
 	Tax      amount    `json:"tax"`
 	Note     string    `json:"note,omitempty"`
+	PaidBy   string    `json:"paid_by,omitempty"`
+	PaidBack string    `json:"paid_back_on,omitempty"`
 }
 
 func viewExpense(e expenses.Expense) expenseView {
-	return expenseView{e.ID, e.SpentOn.String(), e.Vendor, e.Category, e.Client, cash(e.AmountCents), cash(e.TaxCents), e.Note}
+	v := expenseView{ID: e.ID, Date: e.SpentOn.String(), Vendor: e.Vendor, Category: e.Category, Client: e.Client,
+		Amount: cash(e.AmountCents), Tax: cash(e.TaxCents), Note: e.Note, PaidBy: e.PaidByName}
+	if !e.PaidBackOn.IsZero() {
+		v.PaidBack = e.PaidBackOn.String()
+	}
+	return v
 }
 
 type tripView struct {
@@ -286,7 +294,7 @@ func (t tools) searchTime(ctx context.Context, in timeSearch) (any, error) {
 func (t tools) viewEntry(e timetracking.Entry) timeView {
 	secs := e.Elapsed(t.Now())
 	return timeView{e.ID, e.ClientID, e.ClientName, e.ProjectName, e.WorkDate.String(), timetracking.FormatDuration(secs), secs,
-		e.Note, e.Billable, e.Locked(), e.Running(), cash(e.RateCents)}
+		e.Note, e.Billable, e.Locked(), e.Running(), cash(e.RateCents), e.LoggedBy}
 }
 
 func (t tools) invoicePage(ctx context.Context, status, client string, page int) (invoicing.Page, []invoiceView, error) {

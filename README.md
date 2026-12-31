@@ -49,7 +49,8 @@ Tokens made before makers were recorded show "unknown" on the tokens page and ar
 revoked by a removal: revoke those by hand.
 
 The FreshBooks importer needs the org: `go run ./cmd/import -org <id> ...`. Time
-logged by an API token goes to that org's oldest owner.
+logged by an API token is credited to whoever made the token; if they are unknown or
+no longer in the org, to its oldest owner.
 
 ## Env vars
 

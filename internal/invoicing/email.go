@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"ledger/internal/apperr"
+	"ledger/internal/demo"
 	"ledger/internal/mail"
 	"ledger/internal/money"
 	"ledger/internal/orgctx"
@@ -84,10 +85,17 @@ func (v Invoice) CanEmail() bool { return v.Status == StatusSent || v.Editable()
 // emailed is what gets marked and two sends cannot overlap. Nothing changes
 // unless the mail provider accepts the message.
 func Send(ctx context.Context, db *sql.DB, sender mail.Sender, id uuid.UUID, now time.Time, e Email) error {
+	org, err := orgctx.From(ctx)
+	if err != nil {
+		return err
+	}
+	if org == demo.OrgID {
+		return apperr.Invalid("The demo account cannot send email.")
+	}
 	if sender == nil {
 		return apperr.Invalid("Email is not configured.")
 	}
-	e, err := cleanEmail(e)
+	e, err = cleanEmail(e)
 	if err != nil {
 		return err
 	}
@@ -95,10 +103,6 @@ func Send(ctx context.Context, db *sql.DB, sender mail.Sender, id uuid.UUID, now
 	// the mark. The slow steps have their own timeouts.
 	ctx = context.WithoutCancel(ctx)
 	accepted := false
-	org, err := orgctx.From(ctx)
-	if err != nil {
-		return err
-	}
 	err = inTx(ctx, db, func(tx *sql.Tx) error {
 		if err := lockForSend(ctx, tx, id); err != nil {
 			return err
@@ -188,7 +192,7 @@ func prepareMessage(ctx context.Context, db *sql.DB, id uuid.UUID, e Email) (mai
 		return mail.Message{}, err
 	}
 	return mail.Message{
-		To: e.To, ReplyTo: biz.Email, Subject: e.Subject, Text: e.Message,
+		To: e.To, FromName: biz.Name, ReplyTo: biz.Email, Subject: e.Subject, Text: e.Message,
 		Attachment: &mail.Attachment{Name: name, Data: pdf},
 	}, nil
 }

@@ -1,0 +1,38 @@
+package views
+
+// AccountData is the account page. Message is a success note; Error a refusal.
+type AccountData struct {
+	Email   string
+	Message string
+	Error   string
+	Demo    bool // the shared demo login, which keeps its password
+}
+
+templ Account(d AccountData) {
+	@Layout("Account", "/account") {
+		@PageHeader("Account")
+		<p class="muted">Signed in as { d.Email }.</p>
+		if d.Demo {
+			// A refused POST already says why.
+			if d.Error == "" {
+				<p>The demo account's password cannot be changed.</p>
+			}
+			@ErrorMessage(d.Error)
+		} else {
+			<h2>Change password</h2>
+			<div class="form">
+				<p class="muted">Changing it signs you out of your other browsers. API tokens keep working.</p>
+				@ErrorMessage(d.Error)
+				if d.Message != "" {
+					<p role="status">{ d.Message }</p>
+				}
+				<form method="post" action="/account" class="form">
+					@FormField("Current password", "current_password", "password", "", templ.Attributes{"required": true, "autocomplete": "current-password"})
+					@FormField("New password", "new_password", "password", "", templ.Attributes{"required": true, "autocomplete": "new-password", "minlength": "8", "maxlength": "72"})
+					@FormField("New password again", "confirm_password", "password", "", templ.Attributes{"required": true, "autocomplete": "new-password", "minlength": "8", "maxlength": "72"})
+					<div class="actions"><button type="submit">Change password</button></div>
+				</form>
+			</div>
+		}
+	}
+}

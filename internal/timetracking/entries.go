@@ -31,6 +31,9 @@ type Entry struct {
 	Billable        bool
 	InvoiceLineID   uuid.UUID // uuid.Nil: not invoiced
 	RateCents       int64     // effective hourly rate: project's, else client's
+	// LoggedBy is the part of the person's email before "@". "" when the org has
+	// only one member, so there is nobody to tell apart.
+	LoggedBy string
 }
 
 // Running reports whether the timer is on.
@@ -72,13 +75,16 @@ const from = `
 
 const entrySelect = `
 	SELECT t.id, t.client_id, c.name, t.project_id, COALESCE(p.name, ''), t.work_date,
-	       t.duration_seconds, t.started_at, t.note, t.billable, t.invoice_line_id, ` + rateSQL + from
+	       t.duration_seconds, t.started_at, t.note, t.billable, t.invoice_line_id, ` + rateSQL + `,
+	       CASE WHEN (SELECT COUNT(*) FROM memberships m WHERE m.org_id = t.org_id) > 1
+	            THEN COALESCE(split_part(u.email, '@', 1), '') ELSE '' END` + from + `
+	LEFT JOIN users u ON u.id = t.user_id `
 
 func scanEntry(row interface{ Scan(...any) error }) (Entry, error) {
 	var e Entry
 	var project, line uuid.NullUUID
 	err := row.Scan(&e.ID, &e.ClientID, &e.ClientName, &project, &e.ProjectName, &e.WorkDate,
-		&e.DurationSeconds, &e.StartedAt, &e.Note, &e.Billable, &line, &e.RateCents)
+		&e.DurationSeconds, &e.StartedAt, &e.Note, &e.Billable, &line, &e.RateCents, &e.LoggedBy)
 	e.ProjectID, e.InvoiceLineID = project.UUID, line.UUID
 	return e, err
 }

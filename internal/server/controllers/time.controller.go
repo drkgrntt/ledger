@@ -286,7 +286,7 @@ func init() {
 			if err != nil {
 				return err
 			}
-			return Render(c, views.TimeEdit(e.ID.String(), f, p, message))
+			return Render(c, views.TimeEdit(e.ID.String(), e.LoggedBy, f, p, message))
 		}
 
 		app.Get("/time/:id/edit", func(c *fiber.Ctx) error {

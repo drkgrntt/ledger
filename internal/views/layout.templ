@@ -66,6 +66,15 @@ templ navLinks(active string) {
 	}
 }
 
+// accountLink sits with Log out, apart from the sections.
+templ accountLink(active string) {
+	if active == "/account" {
+		<a href="/account" aria-current="page">Account</a>
+	} else {
+		<a href="/account">Account</a>
+	}
+}
+
 // orgMenu switches the working org. It shows only for someone in more than one.
 templ orgMenu() {
 	if choices := orgctx.Choices(ctx); len(choices) > 1 {
@@ -98,6 +107,7 @@ templ Layout(title, active string) {
 			</nav>
 			<div class="account wide-only">
 				@orgMenu()
+				@accountLink(active)
 				@logoutForm()
 			</div>
 			<details class="menu">
@@ -105,6 +115,7 @@ templ Layout(title, active string) {
 				<nav class="menu-panel" aria-label="Main">
 					@navLinks(active)
 					@orgMenu()
+					@accountLink(active)
 					@logoutForm()
 				</nav>
 			</details>

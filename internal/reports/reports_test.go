@@ -246,7 +246,8 @@ func TestExportCoversTheSchema(t *testing.T) {
 		}
 		n++
 		// The export is of one org: which org each row belongs to, the orgs and
-		// who is in them, and who logged each time entry stay out of it.
+		// who is in them, and time entries' user ids stay out of it. (A shared
+		// org's time export names who logged each entry instead.)
 		if column == "org_id" || table == "orgs" || table == "memberships" || table+"."+column == "time_entries.user_id" {
 			if slices.Contains(exported[table], column) {
 				t.Errorf("%s.%s: exported, but the export is of one org", table, column)

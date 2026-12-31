@@ -4,8 +4,10 @@ package mail
 import (
 	"context"
 	"log/slog"
+	netmail "net/mail"
 	"os"
 	"strings"
+	"unicode"
 
 	"github.com/mailgun/mailgun-go/v4"
 )
@@ -13,7 +15,10 @@ import (
 // Message is one plain-text email to one recipient.
 type Message struct {
 	To, ReplyTo, Subject, Text string
-	Attachment                 *Attachment
+	// FromName is shown as the sender's name, on the server's own address. ""
+	// keeps the configured From as it is.
+	FromName   string
+	Attachment *Attachment
 }
 
 // Attachment is a file sent with a message.
@@ -50,8 +55,29 @@ func FromEnv() Sender {
 	return mailgunSender{mg: mg, from: from}
 }
 
+// fromHeader puts name in front of the configured address. The address itself
+// never changes, and net/mail quotes or encodes the name, so it cannot add an
+// address or a header.
+func (s mailgunSender) fromHeader(name string) string {
+	name = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, name))
+	if name == "" {
+		return s.from
+	}
+	a, err := netmail.ParseAddress(s.from)
+	if err != nil {
+		return s.from
+	}
+	a.Name = name
+	return a.String()
+}
+
 func (s mailgunSender) Send(ctx context.Context, m Message) error {
-	msg := mailgun.NewMessage(s.from, m.Subject, m.Text, m.To)
+	msg := mailgun.NewMessage(s.fromHeader(m.FromName), m.Subject, m.Text, m.To)
 	if m.ReplyTo != "" {
 		msg.SetReplyTo(m.ReplyTo)
 	}

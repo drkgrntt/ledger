@@ -44,6 +44,9 @@ type Token struct {
 	// CreatedByEmail is who made the token, or "" when that is unknown (tokens
 	// made before makers were recorded, or whose maker's account is gone).
 	CreatedByEmail string
+	// CreatedByUserID is the same person's id, uuid.Nil when unknown. Only
+	// Authenticate fills it.
+	CreatedByUserID uuid.UUID
 }
 
 func hash(secret string) string {
@@ -159,10 +162,12 @@ func Authenticate(ctx context.Context, db *sql.DB, secret string, now time.Time)
 	if !strings.HasPrefix(secret, prefix) {
 		return t, ErrNoToken
 	}
+	var maker uuid.NullUUID
 	err := db.QueryRowContext(ctx, `
-		SELECT id, org_id, name, can_write, last_used_at, created_at FROM api_tokens
+		SELECT id, org_id, name, can_write, last_used_at, created_at, created_by_user_id FROM api_tokens
 		WHERE token_hash = $1 AND revoked_at IS NULL`, hash(secret)).
-		Scan(&t.ID, &t.OrgID, &t.Name, &t.CanWrite, &t.LastUsedAt, &t.CreatedAt)
+		Scan(&t.ID, &t.OrgID, &t.Name, &t.CanWrite, &t.LastUsedAt, &t.CreatedAt, &maker)
+	t.CreatedByUserID = maker.UUID
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNoToken
 	}

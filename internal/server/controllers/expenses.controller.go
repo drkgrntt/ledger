@@ -34,6 +34,9 @@ func init() {
 				return err
 			}
 			form := views.ExpenseForm{Date: today.String(), CategoryID: onlyOption(choices.Categories)}
+			if choices.Payers, err = expensesPayers(c.UserContext(), d.DB, uuid.Nil, ""); err != nil {
+				return err
+			}
 			return Render(c, views.ExpensesNew(form, choices, ""))
 		})
 
@@ -48,6 +51,9 @@ func init() {
 			}
 			return expensesFormError(c, err, func(msg string) (templ.Component, error) {
 				choices, err := expensesChoices(c.UserContext(), d.DB, form.ClientID)
+				if err == nil {
+					choices.Payers, err = expensesPayers(c.UserContext(), d.DB, uuid.Nil, "")
+				}
 				return views.ExpensesNew(form, choices, msg), err
 			})
 		})
@@ -215,6 +221,9 @@ func expensesList(c *fiber.Ctx, d Deps) error {
 	} else if err != nil {
 		return err
 	}
+	if v.Owed, err = expenses.OwedByPerson(ctx, d.DB); err != nil {
+		return err
+	}
 	query := url.Values{"from": {v.From}, "to": {v.To}, "category": {v.CategoryID}, "vendor": {v.VendorID}, "client": {v.ClientID}}
 	v.PrevURL, v.NextURL = expensesPageURLs("/expenses", query, v.Page.Page, v.Page.Pages)
 
@@ -227,6 +236,29 @@ func expensesList(c *fiber.Ctx, d Deps) error {
 		return err
 	}
 	return Render(c, views.ExpensesList(v, choices))
+}
+
+// expensesPayers lists who can be named as having paid: the members, and the
+// person the expense already names. It is empty, which hides the fields, for a
+// business of one with nobody named.
+func expensesPayers(ctx context.Context, db *sql.DB, current uuid.UUID, name string) ([]views.ExpenseOption, error) {
+	members, err := expenses.Payers(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	if len(members) < 2 && current == uuid.Nil {
+		return nil, nil
+	}
+	var out []views.ExpenseOption
+	listed := current == uuid.Nil
+	for _, m := range members {
+		listed = listed || m.ID == current
+		out = append(out, views.ExpenseOption{Value: m.ID.String(), Label: m.Name})
+	}
+	if !listed {
+		out = append(out, views.ExpenseOption{Value: current.String(), Label: name})
+	}
+	return out, nil
 }
 
 // onlyOption preselects a required picker that offers a single choice.
@@ -365,12 +397,17 @@ func expensesAmounts(amount, tax string) (amountCents, taxCents int64, err error
 func expensesReadForm(c *fiber.Ctx) views.ExpenseForm {
 	return views.ExpenseForm{
 		Date: c.FormValue("date"), Vendor: c.FormValue("vendor"), CategoryID: c.FormValue("category"),
-		ClientID: c.FormValue("client"), Amount: c.FormValue("amount"), Tax: c.FormValue("tax"), Note: c.FormValue("note"),
+		ClientID: c.FormValue("client"), PaidBy: c.FormValue("paid_by"), PaidBackOn: c.FormValue("paid_back_on"), Amount: c.FormValue("amount"), Tax: c.FormValue("tax"), Note: c.FormValue("note"),
 	}
 }
 
 func expensesFormOf(e expenses.Expense) views.ExpenseForm {
+	paidBack := ""
+	if !e.PaidBackOn.IsZero() {
+		paidBack = e.PaidBackOn.String()
+	}
 	return views.ExpenseForm{
+		PaidBy: expensesIDString(e.PaidBy), PaidBackOn: paidBack,
 		Date: e.SpentOn.String(), Vendor: e.Vendor, CategoryID: expensesIDString(e.CategoryID),
 		ClientID: expensesIDString(e.ClientID), Amount: money.Format(e.AmountCents),
 		Tax: money.Format(e.TaxCents), Note: e.Note,
@@ -395,6 +432,12 @@ func expensesInput(f views.ExpenseForm) (in expenses.Input, err error) {
 	if in.SpentOn, err = expensesDate(f.Date); err != nil {
 		return in, err
 	}
+	if in.PaidBy, err = expensesID(f.PaidBy); err != nil {
+		return in, err
+	}
+	if in.PaidBackOn, err = expensesDate(f.PaidBackOn); err != nil {
+		return in, err
+	}
 	in.AmountCents, in.TaxCents, err = expensesAmounts(f.Amount, f.Tax)
 	return in, err
 }
@@ -402,6 +445,9 @@ func expensesInput(f views.ExpenseForm) (in expenses.Input, err error) {
 func expensesEditPage(ctx context.Context, db *sql.DB, e expenses.Expense, f views.ExpenseForm, msg string) (templ.Component, error) {
 	choices, err := expensesChoices(ctx, db, f.ClientID)
 	if err != nil {
+		return nil, err
+	}
+	if choices.Payers, err = expensesPayers(ctx, db, e.PaidBy, e.PaidByName); err != nil {
 		return nil, err
 	}
 	receipts, err := expenses.Receipts(ctx, db, e.ID)

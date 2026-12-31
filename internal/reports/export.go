@@ -77,8 +77,8 @@ var ExportTables = []ExportTable{
 	},
 	{
 		Name:    "expenses",
-		Columns: []string{"id", "spent_on", "vendor_id", "category_id", "client_id", "amount_cents", "tax_cents", "note", "recurring_rule_id", "source", "external_id", "source_data", "created_at", "updated_at"},
-		query:   `SELECT "id"::text, "spent_on"::text, "vendor_id"::text, "category_id"::text, "client_id"::text, "amount_cents"::text, "tax_cents"::text, "note"::text, "recurring_rule_id"::text, "source"::text, "external_id"::text, "source_data"::text, "created_at"::text, "updated_at"::text FROM expenses WHERE org_id = $1 ORDER BY created_at, id`,
+		Columns: []string{"id", "spent_on", "vendor_id", "category_id", "client_id", "amount_cents", "tax_cents", "note", "recurring_rule_id", "source", "external_id", "source_data", "created_at", "updated_at", "paid_by_user_id", "paid_back_on"},
+		query:   `SELECT "id"::text, "spent_on"::text, "vendor_id"::text, "category_id"::text, "client_id"::text, "amount_cents"::text, "tax_cents"::text, "note"::text, "recurring_rule_id"::text, "source"::text, "external_id"::text, "source_data"::text, "created_at"::text, "updated_at"::text, "paid_by_user_id"::text, "paid_back_on"::text FROM expenses WHERE org_id = $1 ORDER BY created_at, id`,
 	},
 	{
 		Name:    "receipts",
@@ -124,6 +124,14 @@ var ExportTables = []ExportTable{
 	},
 }
 
+// sharedTime is the time_entries table of an org with two or more members: it
+// also says who logged each entry, by the part of their email before "@".
+var sharedTime = ExportTable{
+	Name:    "time_entries",
+	Columns: []string{"id", "client_id", "project_id", "work_date", "duration_seconds", "started_at", "note", "billable", "invoice_line_id", "source", "external_id", "source_data", "created_at", "updated_at", "logged_by"},
+	query:   `SELECT t."id"::text, t."client_id"::text, t."project_id"::text, t."work_date"::text, t."duration_seconds"::text, t."started_at"::text, t."note"::text, t."billable"::text, t."invoice_line_id"::text, t."source"::text, t."external_id"::text, t."source_data"::text, t."created_at"::text, t."updated_at"::text, split_part(u."email", '@', 1) FROM time_entries t LEFT JOIN users u ON u.id = t.user_id WHERE t.org_id = $1 ORDER BY t.created_at, t.id`,
+}
+
 // Stream is an export whose query has started. Write it once, then Close it.
 type Stream struct {
 	rows  *sql.Rows
@@ -145,6 +153,15 @@ func OpenTable(ctx context.Context, db *sql.DB, name string) (*Stream, error) {
 		org, err := orgctx.From(ctx)
 		if err != nil {
 			return nil, err
+		}
+		if name == sharedTime.Name {
+			var members int
+			if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memberships WHERE org_id = $1`, org).Scan(&members); err != nil {
+				return nil, fmt.Errorf("export %s: %w", name, err)
+			}
+			if members > 1 {
+				t = sharedTime
+			}
 		}
 		rows, err := db.QueryContext(ctx, t.query, org)
 		if err != nil {
