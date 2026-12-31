@@ -162,7 +162,7 @@ func List(ctx context.Context, db *sql.DB, now time.Time, f Filter) (Page, error
 	if err != nil {
 		return Page{}, fmt.Errorf("stored timezone: %w", err)
 	}
-	out := Page{Today: dates.Today(now, loc), Number: min(max(f.Page, 1), 1_000_000)}
+	out := Page{Today: dates.Today(now, dates.LocationOr(ctx, loc)), Number: min(max(f.Page, 1), 1_000_000)}
 
 	client := uuid.NullUUID{UUID: f.ClientID, Valid: f.ClientID != uuid.Nil}
 	rows, err := db.QueryContext(ctx, selectInvoice+`

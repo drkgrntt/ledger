@@ -68,8 +68,8 @@ func recurringNext(r expenses.Rule) string {
 	return r.NextOn.String()
 }
 
-templ recurringFields(f RecurringForm, c ExpenseChoices) {
-	@expenseChargeFields(f.Vendor, f.CategoryID, f.ClientID, f.Amount, f.Tax, f.Note, c)
+templ recurringFields(f RecurringForm, c ExpenseChoices, focus bool) {
+	@expenseChargeFields(f.Vendor, f.CategoryID, f.ClientID, f.Amount, f.Tax, f.Note, c, focus)
 	<div class="field">
 		<label for="frequency">Frequency</label>
 		<select id="frequency" name="frequency">
@@ -88,7 +88,7 @@ templ RecurringNew(f RecurringForm, c ExpenseChoices, message string) {
 		@PageHeader("Add recurring")
 		@ErrorMessage(message)
 		<form method="post" action="/recurring" class="form">
-			@recurringFields(f, c)
+			@recurringFields(f, c, true)
 			<p class="recurring-hint">
 				A start date in the past creates an expense for every date since then, at the next daily run.
 			</p>
@@ -119,7 +119,7 @@ templ RecurringEdit(r expenses.Rule, f RecurringForm, c ExpenseChoices, message 
 			}
 		</p>
 		<form method="post" action={ templ.SafeURL("/recurring/" + r.ID.String()) } class="form">
-			@recurringFields(f, c)
+			@recurringFields(f, c, false)
 			<button type="submit">Save</button>
 		</form>
 	}

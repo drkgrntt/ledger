@@ -26,6 +26,13 @@ templ ErrorMessage(message string) {
 	}
 }
 
+// needClient is the next step under a client picker with nothing to pick.
+templ needClient(count int) {
+	if count == 0 {
+		<p><a href="/clients/new">Add a client first.</a></p>
+	}
+}
+
 templ EmptyState(message string) {
 	<p class="empty">{ message }</p>
 }

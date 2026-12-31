@@ -9,15 +9,17 @@ import (
 )
 
 // MembersData is the members page. Me is the signed-in person, who gets no
-// controls on their own row.
+// controls on their own row. Location is the zone join dates are shown in.
 type MembersData struct {
 	Members []auth.Member
 	Me      uuid.UUID
 	OrgID   uuid.UUID
 	Error   string
+
+	Location *time.Location
 }
 
-func joined(t time.Time) string { return t.Format("2006-01-02") }
+func joined(t time.Time, loc *time.Location) string { return t.In(loc).Format("2006-01-02") }
 
 templ Members(d MembersData) {
 	@Layout("Members", "/settings") {
@@ -32,7 +34,7 @@ templ Members(d MembersData) {
 					<tr>
 						<td>{ m.Email }</td>
 						<td>{ m.Role }</td>
-						<td>{ joined(m.JoinedAt) }</td>
+						<td>{ joined(m.JoinedAt, d.Location) }</td>
 						<td>
 							if m.UserID == d.Me {
 								You

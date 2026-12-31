@@ -101,8 +101,8 @@ templ expenseSelect(label, name, selected, empty string, options []ExpenseOption
 }
 
 // expenseChargeFields are the inputs expenses and recurring charges share.
-templ expenseChargeFields(vendor, categoryID, clientID, amount, tax, note string, c ExpenseChoices) {
-	@FormField("Vendor", "vendor", "text", vendor, templ.Attributes{"required": true, "maxlength": "200", "list": "expense-vendors", "autocomplete": "off"})
+templ expenseChargeFields(vendor, categoryID, clientID, amount, tax, note string, c ExpenseChoices, focus bool) {
+	@FormField("Vendor", "vendor", "text", vendor, templ.Attributes{"required": true, "maxlength": "200", "list": "expense-vendors", "autocomplete": "off", "autofocus": focus})
 	<datalist id="expense-vendors">
 		for _, o := range c.Vendors {
 			<option value={ o.Label }></option>
@@ -128,7 +128,7 @@ templ ExpensesNew(f ExpenseForm, c ExpenseChoices, message string) {
 		@ErrorMessage(message)
 		<form method="post" action="/expenses" class="form">
 			@FormField("Date", "date", "date", f.Date, templ.Attributes{"required": true})
-			@expenseChargeFields(f.Vendor, f.CategoryID, f.ClientID, f.Amount, f.Tax, f.Note, c)
+			@expenseChargeFields(f.Vendor, f.CategoryID, f.ClientID, f.Amount, f.Tax, f.Note, c, true)
 			<p>You can attach receipts after saving.</p>
 			<button type="submit">Save</button>
 		</form>
@@ -143,7 +143,7 @@ templ ExpensesEdit(e expenses.Expense, f ExpenseForm, c ExpenseChoices, receipts
 		@ErrorMessage(message)
 		<form method="post" action={ templ.SafeURL("/expenses/" + e.ID.String()) } class="form">
 			@FormField("Date", "date", "date", f.Date, templ.Attributes{"required": true})
-			@expenseChargeFields(f.Vendor, f.CategoryID, f.ClientID, f.Amount, f.Tax, f.Note, c)
+			@expenseChargeFields(f.Vendor, f.CategoryID, f.ClientID, f.Amount, f.Tax, f.Note, c, false)
 			<button type="submit">Save</button>
 		</form>
 		<h2>Receipts</h2>

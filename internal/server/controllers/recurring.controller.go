@@ -34,7 +34,7 @@ func init() {
 			if err != nil {
 				return err
 			}
-			form := views.RecurringForm{Frequency: expenses.Monthly, Interval: "1", Start: today.String()}
+			form := views.RecurringForm{Frequency: expenses.Monthly, Interval: "1", Start: today.String(), CategoryID: onlyOption(choices.Categories)}
 			return Render(c, views.RecurringNew(form, choices, ""))
 		})
 

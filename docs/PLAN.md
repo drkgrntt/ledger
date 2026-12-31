@@ -98,7 +98,9 @@ All money is `bigint` cents. All tables get `id uuid`, `created_at`, `updated_at
 - Recurring job: runs daily and on startup, catches up missed dates, inserts into `recurring_runs` in the same transaction as the expense. So it is safe to run twice, and a deleted expense stays deleted.
 - Monthly rules on the 29th to 31st use the last day of short months, then return to the anchor day.
 - Editing a rule never changes past expenses.
-- Dates are plain dates. Timezone comes from one business setting.
+- Dates are plain dates. Timezone comes from one business setting. In the web UI, "today" and
+  timestamps use the browser's zone instead (the `tz` cookie), falling back to that setting; MCP,
+  jobs and imports always use the setting.
 - Mileage rates are entered by the user. Don't hardcode a rate.
 
 ## Security

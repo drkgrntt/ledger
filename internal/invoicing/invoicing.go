@@ -287,7 +287,7 @@ func insertDraft(ctx context.Context, tx *sql.Tx, now time.Time, in Input) (uuid
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("stored timezone: %w", err)
 	}
-	if in, err = prepare(in, dates.Today(now, loc)); err != nil {
+	if in, err = prepare(in, dates.Today(now, dates.LocationOr(ctx, loc))); err != nil {
 		return uuid.Nil, err
 	}
 	if err := requireClient(ctx, tx, in.ClientID); err != nil {

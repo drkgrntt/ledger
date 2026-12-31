@@ -60,12 +60,13 @@ templ ClientEdit(title, action, cancel string, f ClientForm, message string) {
 		@PageHeader(title)
 		@ErrorMessage(message)
 		<form class="form" method="post" action={ templ.SafeURL(action) }>
-			@FormField("Name", "name", "text", f.Name, templ.Attributes{"required": true, "maxlength": "200"})
-			@FormField("Contact", "contact", "text", f.Contact, templ.Attributes{"maxlength": "200"})
-			@FormField("Email", "email", "email", f.Email, templ.Attributes{"maxlength": "200"})
+			// autocomplete is off so the browser does not offer the user's own details.
+			@FormField("Name", "name", "text", f.Name, templ.Attributes{"required": true, "maxlength": "200", "autocomplete": "off", "autofocus": action == "/clients"})
+			@FormField("Contact", "contact", "text", f.Contact, templ.Attributes{"maxlength": "200", "autocomplete": "off"})
+			@FormField("Email", "email", "email", f.Email, templ.Attributes{"maxlength": "200", "autocomplete": "off"})
 			<div class="field">
 				<label for="address">Address</label>
-				<textarea id="address" name="address" rows="3" maxlength="1000">{ f.Address }</textarea>
+				<textarea id="address" name="address" rows="3" maxlength="1000" autocomplete="off">{ f.Address }</textarea>
 			</div>
 			@FormField("Hourly rate (dollars)", "rate", "text", f.Rate, templ.Attributes{"inputmode": "decimal"})
 			<div class="actions">
@@ -160,9 +161,10 @@ templ ClientProjectEdit(p clients.Project, f ClientProjectForm, message string) 
 			</div>
 		</form>
 		if p.ArchivedAt == nil {
-			<form class="clients-archive" method="post" action={ templ.SafeURL("/projects/" + p.ID.String() + "/archive") }>
+			<form class="clients-archive" method="post" action={ templ.SafeURL("/projects/" + p.ID.String() + "/archive") } data-time-confirm="Archive this project? It cannot be unarchived.">
 				<button type="submit" class="button-danger">Archive project</button>
 			</form>
+			<script src={ asset("js/time.js") } defer></script>
 		}
 	}
 }
