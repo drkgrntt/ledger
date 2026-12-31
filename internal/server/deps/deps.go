@@ -4,10 +4,10 @@ package deps
 import (
 	"database/sql"
 	"log/slog"
-	"net/url"
 	"os"
-	"strings"
 	"time"
+
+	"github.com/drkgrntt/appkit/httpx"
 
 	"ledger/internal/auth"
 	"ledger/internal/desk"
@@ -54,9 +54,7 @@ func accessFormURL(raw string) string {
 	if raw == "" {
 		return ""
 	}
-	u, err := url.Parse(raw)
-	// A quote, comma or semicolon in the host would add a directive to the CSP.
-	if err != nil || u.Scheme != "https" || u.Host == "" || strings.ContainsAny(u.Host, "'\";,") {
+	if !httpx.ValidFormURL(raw) {
 		slog.Warn("request access is off: ACCESS_FORM_URL must be an absolute https URL")
 		return ""
 	}
