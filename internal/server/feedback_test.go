@@ -26,7 +26,7 @@ func TestFeedbackLink(t *testing.T) {
 		res, _ := do(t, app, "POST", "/login", opts{form: addUser(t, d)})
 		cookie := cookieFrom(res).Value
 		_, home := do(t, app, "GET", "/", opts{cookie: cookie})
-		if strings.Contains(home, `href="/feedback"`) != on {
+		if strings.Contains(home, `href="/feedback" target="_blank" rel="noopener"`) != on {
 			t.Errorf("on=%v: nav link wrong", on)
 		}
 		res, _ = do(t, app, "GET", "/feedback", opts{cookie: cookie})
