@@ -13,7 +13,7 @@ type RecurringForm struct {
 }
 
 templ RecurringList(rules []expenses.Rule) {
-	@Layout("Recurring", "/recurring") {
+	@Layout("Recurring", "/expenses") {
 		@PageHeader("Recurring") {
 			<a class="button" href="/recurring/new">Add recurring</a>
 		}
@@ -84,7 +84,7 @@ templ recurringFields(f RecurringForm, c ExpenseChoices, focus bool) {
 }
 
 templ RecurringNew(f RecurringForm, c ExpenseChoices, message string) {
-	@Layout("Add recurring", "/recurring") {
+	@Layout("Add recurring", "/expenses") {
 		@PageHeader("Add recurring")
 		@ErrorMessage(message)
 		<form method="post" action="/recurring" class="form">
@@ -98,7 +98,7 @@ templ RecurringNew(f RecurringForm, c ExpenseChoices, message string) {
 }
 
 templ RecurringEdit(r expenses.Rule, f RecurringForm, c ExpenseChoices, message string) {
-	@Layout("Recurring expense", "/recurring") {
+	@Layout("Recurring expense", "/expenses") {
 		@PageHeader("Recurring expense") {
 			<form method="post" action={ templ.SafeURL("/recurring/" + r.ID.String() + recurringToggle(r.Active)) }>
 				<button type="submit" class="button-quiet">

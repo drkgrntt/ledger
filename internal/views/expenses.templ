@@ -35,6 +35,7 @@ type ExpenseList struct {
 templ ExpensesList(v ExpenseList, c ExpenseChoices) {
 	@Layout("Expenses", "/expenses") {
 		@PageHeader("Expenses") {
+			<a class="button button-quiet" href="/recurring">Recurring</a>
 			<a class="button" href="/expenses/new">Add expense</a>
 		}
 		@ErrorMessage(v.Error)

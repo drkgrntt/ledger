@@ -98,8 +98,11 @@ func TestMembersPageListsTheOrgsPeopleOnly(t *testing.T) {
 func TestMembersScreenIsOwnerOnly(t *testing.T) {
 	f := newMembersFixture(t)
 	carol := f.login("carol@b.co") // a member of A
-	if body := carol.get("/settings"); strings.Contains(body, `href="/settings/members"`) {
-		t.Error("a member is shown the members link")
+	body := carol.get("/settings")
+	for _, link := range []string{`href="/settings/members"`, `href="/settings/tokens"`} {
+		if strings.Contains(body, link) {
+			t.Errorf("a member is shown %s", link)
+		}
 	}
 	for _, r := range []struct {
 		method, path string

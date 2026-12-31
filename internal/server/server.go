@@ -46,6 +46,7 @@ func New(d deps.Deps, baseURL string) (*fiber.App, error) {
 	app.Use(recover.New(recover.Config{EnableStackTrace: true}))
 	app.Use(middleware.SecurityHeaders(d.SecureCookies))
 	app.Use(sameOrigin)
+	app.Use(middleware.Theme())
 	app.Use(middleware.RequireAuth(d))
 	app.Use(middleware.BrowserZone)
 	// The handler falls through on a missing file, and /static skips auth, so stop

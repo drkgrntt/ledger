@@ -21,7 +21,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #111516;
     --surface: #191f20;
     --sunken: #222a2b;
@@ -34,6 +34,23 @@
     --danger: #ff9a90;
     --danger-soft: #3d201e;
   }
+}
+
+/* The picker on Settings overrides the device. Keep these the same as above. */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111516;
+  --surface: #191f20;
+  --sunken: #222a2b;
+  --text: #e8eeed;
+  --muted: #9aaaa8;
+  --border: #2c3637;
+  --accent: #8fd598;
+  --accent-soft: #1b3a20;
+  --accent-text: #06220c;
+  --danger: #ff9a90;
+  --danger-soft: #3d201e;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -82,7 +99,7 @@ h1 { font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.02em; margin: 0; }
 .account form { margin: 0; }
 .account button { min-height: 2.25rem; border-color: transparent; color: var(--muted); }
 
-/* Below 72rem the nine sections don't fit in the header row. No script: the menu
+/* Below 64rem the sections may not fit beside the org switcher. No script: the menu
    is a <details>. */
 .menu { display: none; position: relative; }
 .menu summary {
@@ -126,7 +143,7 @@ h1 { font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.02em; margin: 0; }
 .menu-panel a[aria-current="page"] { border-left-color: var(--accent); font-weight: 600; }
 .menu-panel form { margin-top: var(--space-2); }
 .menu-panel button { width: 100%; }
-@media (max-width: 76.99rem) {
+@media (max-width: 63.99rem) {
   .wide-only, .nav.wide-only { display: none; }
   .menu { display: block; }
 }
@@ -289,3 +306,7 @@ summary { cursor: pointer; padding: var(--space-2) 0; color: var(--accent); }
 
 /* A command to copy scrolls inside its box instead of widening the page. */
 pre { overflow-x: auto; max-width: 100%; }
+
+/* The Settings page and the Feedback link under each page. */
+.actions button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); font-weight: 600; }
+.footer { padding: var(--space-4) var(--space-3); text-align: center; font-size: 0.875rem; }

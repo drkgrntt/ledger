@@ -1,11 +1,17 @@
 package views
 
-import "ledger/internal/orgctx"
+import (
+	"strconv"
+
+	"ledger/internal/orgctx"
+	"ledger/internal/theme"
+)
 
 templ Settings() {
 	@Layout("Settings", "/settings") {
 		@PageHeader("Settings")
 		<ul class="link-list">
+			<li><a href="/account">Account and password</a></li>
 			if orgctx.IsOwner(ctx) {
 				<li><a href="/settings/business">Business</a></li>
 			}
@@ -21,5 +27,18 @@ templ Settings() {
 				<li><a href="/settings/export">Export</a></li>
 			}
 		</ul>
+		@themePicker()
+		<h2>Session</h2>
+		@logoutForm()
 	}
+}
+
+// themePicker overrides the device's light or dark setting for this browser.
+templ themePicker() {
+	<h2>Appearance</h2>
+	<form method="post" action="/settings/theme" class="actions">
+		for _, choice := range []struct{ Value, Label string }{ {"", "System"}, {"light", "Light"}, {"dark", "Dark"} } {
+			<button type="submit" name="theme" value={ choice.Value } class="button-quiet" aria-pressed={ strconv.FormatBool(theme.From(ctx) == choice.Value) }>{ choice.Label }</button>
+		}
+	</form>
 }

@@ -102,7 +102,7 @@ func init() {
 				return err
 			}
 			path := "/recurring/" + r.ID.String()
-			return Render(c, views.ExpensesConfirm("/recurring", "Delete recurring expense",
+			return Render(c, views.ExpensesConfirm("/expenses", "Delete recurring expense",
 				"Stop and delete the "+money.Format(r.AmountCents)+" charge from "+r.Vendor+"? Expenses it already made are kept.",
 				path+"/delete", path))
 		})

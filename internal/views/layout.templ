@@ -1,6 +1,9 @@
 package views
 
-import "ledger/internal/orgctx"
+import (
+	"ledger/internal/orgctx"
+	"ledger/internal/theme"
+)
 
 // FeedbackOn shows the Feedback link. Set once, when the app is built.
 var FeedbackOn bool
@@ -13,22 +16,32 @@ var navItems = []navItem{
 	{"/time", "Time"},
 	{"/invoices", "Invoices"},
 	{"/expenses", "Expenses"},
-	{"/recurring", "Recurring"},
 	{"/mileage", "Mileage"},
 	{"/reports", "Reports"},
-	{"/settings", "Settings"},
 }
 
 // document is the shell shared by signed-in pages and the login page.
 templ document(title string) {
 	<!DOCTYPE html>
-	<html lang="en">
+	<html
+		lang="en"
+		if theme.From(ctx) != "" {
+			data-theme={ theme.From(ctx) }
+		}
+	>
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<meta name="color-scheme" content="light dark"/>
-			<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"/>
-			<meta name="theme-color" content="#191f20" media="(prefers-color-scheme: dark)"/>
+			switch theme.From(ctx) {
+				case "light":
+					<meta name="theme-color" content="#ffffff"/>
+				case "dark":
+					<meta name="theme-color" content="#191f20"/>
+				default:
+					<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"/>
+					<meta name="theme-color" content="#191f20" media="(prefers-color-scheme: dark)"/>
+			}
 			<link rel="manifest" href={ asset("manifest.json") }/>
 			<link rel="icon" type="image/png" href={ asset("icons/icon-192.png") }/>
 			<link rel="apple-touch-icon" href={ asset("icons/icon-180.png") }/>
@@ -61,17 +74,15 @@ templ navLinks(active string) {
 			<a href={ templ.SafeURL(item.Path) }>{ item.Label }</a>
 		}
 	}
-	if FeedbackOn {
-		<a href="/feedback" target="_blank" rel="noopener">Feedback</a>
-	}
 }
 
-// accountLink sits with Log out, apart from the sections.
-templ accountLink(active string) {
-	if active == "/account" {
-		<a href="/account" aria-current="page">Account</a>
+// settingsLink sits apart from the sections. It holds the account, theme and
+// org settings pages, which all pass "/settings" except Account.
+templ settingsLink(active string) {
+	if active == "/settings" || active == "/account" {
+		<a href="/settings" aria-current="page">Settings</a>
 	} else {
-		<a href="/account">Account</a>
+		<a href="/settings">Settings</a>
 	}
 }
 
@@ -107,21 +118,22 @@ templ Layout(title, active string) {
 			</nav>
 			<div class="account wide-only">
 				@orgMenu()
-				@accountLink(active)
-				@logoutForm()
+				@settingsLink(active)
 			</div>
 			<details class="menu">
 				<summary aria-label="Menu"><span aria-hidden="true">☰</span></summary>
 				<nav class="menu-panel" aria-label="Main">
 					@navLinks(active)
 					@orgMenu()
-					@accountLink(active)
-					@logoutForm()
+					@settingsLink(active)
 				</nav>
 			</details>
 		</header>
 		<main class="page">
 			{ children... }
 		</main>
+		if FeedbackOn {
+			<footer class="footer"><a href="/feedback" target="_blank" rel="noopener">Feedback</a></footer>
+		}
 	}
 }
