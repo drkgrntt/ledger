@@ -7,6 +7,10 @@ notes go in `docs/PRIVATE.md` (gitignored).
 
 Built and deployed. Moving off FreshBooks is in progress.
 
+## Request access (branch `request-access`, not merged, not deployed)
+
+Signed-out "Request access" page at `/request-access`, shown only when `ACCESS_FORM_URL` is an https URL. The form posts to that external service; the app stores nothing and adds no POST route. Only that page's CSP allows the form origin. Tests: `internal/server/request_access_test.go`. The public-route list in `internal/server/middleware/auth.go` and the allowlist in `server_test.go` now include `/request-access`.
+
 ## Multi-tenant build (branch `multi-tenant`, not merged, not deployed)
 
 Plan: `docs/multi-tenant-plan.md`. Done on the branch: migrations 00003 to 00006 (orgs, memberships, `org_id`, backfill into one "Personal" org, `NOT NULL` and org-leading indexes, same-org foreign keys), `internal/orgctx`, every query scoped by org, org-aware sessions and API tokens, org switcher, owner-only business profile, tokens and export, per-user running timer, per-org invoice numbers and settings, per-org export and recurring-expense job, `createorg` and the new `createuser`, `cmd/import -org`. Tests: schema, SQL lint, cross-tenant routes and MCP, org switching, owner gate, migration up and down with data.

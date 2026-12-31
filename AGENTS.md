@@ -12,7 +12,7 @@ A multi-tenant replacement for FreshBooks: time, clients, invoices, expenses, mi
 
 - Money is integer cents. Never floats.
 - SQL and business rules live in `internal/<domain>`, not controllers or MCP tools.
-- Every new route requires auth. Accounts and orgs are made by command (`createorg`, `createuser`); there is no signup. `/mcp` takes an API token, which belongs to one org. A person can be in several orgs and switches from the top bar. Roles are `owner` and `member`; only an owner changes the business profile, API tokens and members (`RequireOwner`).
+- Every new route requires auth, except `/request-access`: a GET-only page, shown only when `ACCESS_FORM_URL` is set, that posts to an external form service and stores nothing. Accounts and orgs are made by command (`createorg`, `createuser`); there is no signup. `/mcp` takes an API token, which belongs to one org. A person can be in several orgs and switches from the top bar. Roles are `owner` and `member`; only an owner changes the business profile, API tokens and members (`RequireOwner`).
 - Imports are idempotent and dry-run by default.
 - Server, security and real-data notes go in `docs/PRIVATE.md`, never in tracked files.
 - Never commit `.env`, FreshBooks exports or receipts. The importer handles real financial data.

@@ -124,3 +124,7 @@ invoice number per org against the last known values.
 
 Then point `DB_DATABASE` at `ledger_restored` and `docker compose up -d`. On start the app
 creates any recurring expenses that came due since the backup.
+
+## Request access (optional)
+
+Set `ACCESS_FORM_URL` to the forms service and `TURNSTILE_SITE_KEY` to its public Turnstile site key. If the service checks for a human and the key is unset, every request is refused.

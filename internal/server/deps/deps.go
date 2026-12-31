@@ -3,6 +3,9 @@ package deps
 
 import (
 	"database/sql"
+	"log/slog"
+	"net/url"
+	"os"
 	"time"
 
 	"ledger/internal/auth"
@@ -19,16 +22,38 @@ type Deps struct {
 	Now           func() time.Time
 	SecureCookies bool
 	Mail          mail.Sender // nil when email is not configured
+	// AccessFormURL is where the signed-out request-access form posts. "" turns
+	// the feature off.
+	AccessFormURL string
+	// TurnstileSiteKey is the public key of the human check on that form. "" leaves
+	// the check off, which the forms service refuses if it requires one.
+	TurnstileSiteKey string
 }
 
 // New wires the standard dependencies with the real clock.
 func New(db *sql.DB, secureCookies bool) Deps {
 	return Deps{
-		DB:            db,
-		Auth:          auth.New(db),
-		Settings:      settings.New(db),
-		Now:           time.Now,
-		SecureCookies: secureCookies,
-		Mail:          mail.FromEnv(),
+		DB:               db,
+		Auth:             auth.New(db),
+		Settings:         settings.New(db),
+		Now:              time.Now,
+		SecureCookies:    secureCookies,
+		Mail:             mail.FromEnv(),
+		AccessFormURL:    accessFormURL(os.Getenv("ACCESS_FORM_URL")),
+		TurnstileSiteKey: os.Getenv("TURNSTILE_SITE_KEY"),
 	}
+}
+
+// accessFormURL returns raw when it is an absolute https URL. Anything else
+// turns the request-access feature off, and a bad value is logged.
+func accessFormURL(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		slog.Warn("request access is off: ACCESS_FORM_URL must be an absolute https URL")
+		return ""
+	}
+	return raw
 }
