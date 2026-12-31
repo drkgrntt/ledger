@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"ledger/internal/apperr"
+	"ledger/internal/demo"
 	"ledger/internal/orgctx"
 )
 
@@ -66,6 +67,10 @@ func AddReceipt(ctx context.Context, db *sql.DB, in ReceiptInput) (uuid.UUID, er
 	org, err := orgctx.From(ctx)
 	if err != nil {
 		return id, err
+	}
+	// The demo login is shared, so it can't be used to host files.
+	if org == demo.OrgID {
+		return id, apperr.Invalid("The demo account can't upload files.")
 	}
 	// The SELECT makes a missing expense, or another org's, insert nothing, and
 	// gives the receipt its expense's org.

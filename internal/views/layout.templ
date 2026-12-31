@@ -1,12 +1,21 @@
 package views
 
 import (
+	"context"
+	"ledger/internal/demo"
 	"ledger/internal/orgctx"
 	"ledger/internal/theme"
 )
 
 // FeedbackOn shows the Feedback link. Set once, when the app is built.
 var FeedbackOn bool
+
+// showFeedback hides the link from the shared demo login, which gets no
+// Feedback.
+func showFeedback(ctx context.Context) bool {
+	user, _ := orgctx.UserFrom(ctx)
+	return FeedbackOn && user != demo.UserID
+}
 
 type navItem struct{ Path, Label string }
 
@@ -132,7 +141,7 @@ templ Layout(title, active string) {
 		<main class="page">
 			{ children... }
 		</main>
-		if FeedbackOn {
+		if showFeedback(ctx) {
 			<footer class="footer"><a href="/feedback" target="_blank" rel="noopener">Feedback</a></footer>
 		}
 	}

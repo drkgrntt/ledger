@@ -12,7 +12,7 @@ templ RequestAccess(formURL, siteKey string) {
 				@FormField("Email", "email", "email", "", templ.Attributes{"required": true, "maxlength": 254, "autocomplete": "email"})
 				<input type="hidden" name="service" value="ledger"/>
 				<div class="field">
-					<label for="when">What would you use it for?</label>
+					<label for="when">Message or notes</label>
 					<textarea id="when" name="when" rows="4" maxlength="2000" required></textarea>
 				</div>
 				<div class="visually-hidden" aria-hidden="true">

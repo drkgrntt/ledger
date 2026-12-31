@@ -125,15 +125,15 @@ func (s *Service) SetPassword(ctx context.Context, email, password string) error
 		return fmt.Errorf("update user: %w", err)
 	}
 	// In the same transaction as the new password: both happen or neither does.
-	if err := endSessions(ctx, tx, id, ""); err != nil {
+	if err := endSessions(ctx, tx, id); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-// endSessions signs an account out of every org, apart from the session holding
-// the token that hashes to keep. Sessions are per org, so it goes org by org.
-func endSessions(ctx context.Context, tx *sql.Tx, userID uuid.UUID, keep string) error {
+// endSessions signs an account out of every org. Sessions are per org, so it
+// goes org by org.
+func endSessions(ctx context.Context, tx *sql.Tx, userID uuid.UUID) error {
 	rows, err := tx.QueryContext(ctx, `SELECT id FROM orgs`)
 	if err != nil {
 		return err
@@ -152,10 +152,8 @@ func endSessions(ctx context.Context, tx *sql.Tx, userID uuid.UUID, keep string)
 		return err
 	}
 	for _, org := range orgs {
-		if _, err := tx.ExecContext(ctx, `
-			DELETE FROM sessions
-			WHERE org_id = $1 AND user_id = $2 AND token_hash <> $3 AND previous_token_hash IS DISTINCT FROM $3`,
-			org, userID, keep); err != nil {
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM sessions WHERE org_id = $1 AND user_id = $2`, org, userID); err != nil {
 			return err
 		}
 	}
@@ -169,10 +167,10 @@ const DemoPasswordMessage = "The demo account's password cannot be changed."
 var ErrWrongPassword = errors.New("the current password is wrong")
 
 // ChangePassword is a signed-in user changing their own password. It needs the
-// current password, refuses a new one that is the same, and ends that account's
-// other sessions; the session holding keepToken stays. API tokens belong to an
-// org and are left alone.
-func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, keepToken, current, next string) error {
+// current password, refuses a new one that is the same, and ends all of that
+// account's sessions, so the caller signs this browser in again. API tokens
+// belong to an org and are left alone.
+func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, current, next string) error {
 	// The demo login is shared. SetPassword, the operator's command, still works.
 	if userID == demo.UserID {
 		return apperr.Invalid(DemoPasswordMessage)
@@ -207,8 +205,8 @@ func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, keepToke
 		`UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1`, userID, string(newHash)); err != nil {
 		return fmt.Errorf("change password: %w", err)
 	}
-	if err := endSessions(ctx, tx, userID, hashToken(keepToken)); err != nil {
-		return fmt.Errorf("end other sessions: %w", err)
+	if err := endSessions(ctx, tx, userID); err != nil {
+		return fmt.Errorf("end sessions: %w", err)
 	}
 	return tx.Commit()
 }

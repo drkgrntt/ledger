@@ -44,7 +44,7 @@ func init() {
 			if next != c.FormValue("confirm_password") {
 				return refuse("The new passwords do not match.")
 			}
-			err := d.Auth.ChangePassword(c.UserContext(), userID, c.Cookies(middleware.CookieName), current, next)
+			err := d.Auth.ChangePassword(c.UserContext(), userID, current, next)
 			if errors.Is(err, auth.ErrWrongPassword) {
 				c.Status(fiber.StatusUnprocessableEntity)
 				return page(c, views.AccountData{Error: "The current password is wrong."})
@@ -56,6 +56,12 @@ func init() {
 				return err
 			}
 			guesses.Refund(key, key)
+			// Every session is gone, a copied cookie's too. Sign this browser back in.
+			token, err := d.Auth.CreateSession(c.UserContext(), userID, middleware.OrgID(c), d.Now())
+			if err != nil {
+				return err
+			}
+			middleware.SetSessionCookie(c, token, d.SecureCookies)
 			return page(c, views.AccountData{Message: "Password changed."})
 		})
 	})

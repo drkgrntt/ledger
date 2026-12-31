@@ -75,7 +75,12 @@ func TestDemoSeedResetsOnlyTheDemoAccount(t *testing.T) {
 
 	// A token made during a demo goes with the next reset.
 	exec(`INSERT INTO api_tokens (org_id, name, token_hash) VALUES ('de300000-0000-4000-8000-000000000001', 'made in a demo', 'x')`)
+	// So does a role someone was given.
+	exec(`UPDATE memberships SET role = 'owner' WHERE org_id = 'de300000-0000-4000-8000-000000000001'`)
 	exec(string(script))
+	if n := number(`SELECT count(*) FROM memberships WHERE org_id = $1 AND role = 'member'`, demo); n != 1 {
+		t.Errorf("the demo membership is not back to member")
+	}
 	for table, n := range counts() {
 		if n != first[table] {
 			t.Errorf("%s: %d rows after a second run, %d after the first", table, n, first[table])
