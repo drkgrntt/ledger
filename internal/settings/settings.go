@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"ledger/internal/apperr"
+	"ledger/internal/dates"
 	"ledger/internal/orgctx"
 )
 
@@ -109,7 +110,8 @@ func cleanText(s string) string {
 	return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
 }
 
-// Location is the business timezone, used to decide what "today" is.
+// Location is the timezone used to decide what "today" is and to show times: a
+// web request's browser zone when it has one, else the business timezone.
 func (s *Store) Location(ctx context.Context) (*time.Location, error) {
 	v, err := s.Get(ctx)
 	if err != nil {
@@ -119,5 +121,5 @@ func (s *Store) Location(ctx context.Context) (*time.Location, error) {
 	if err != nil {
 		return nil, fmt.Errorf("stored timezone: %w", err)
 	}
-	return loc, nil
+	return dates.LocationOr(ctx, loc), nil
 }

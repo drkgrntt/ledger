@@ -86,6 +86,19 @@ func (h invoiceHandlers) clientOptions(c *fiber.Ctx, selected string) ([]clients
 	return out, nil
 }
 
+// newClient is the client a new invoice starts with: the one in the link, else
+// the only active one.
+func (h invoiceHandlers) newClient(c *fiber.Ctx) (string, error) {
+	if id := c.Query("client_id"); id != "" {
+		return id, nil
+	}
+	list, err := h.clientOptions(c, "")
+	if err != nil || len(list) != 1 {
+		return "", err
+	}
+	return list[0].ID.String(), nil
+}
+
 func (h invoiceHandlers) list(c *fiber.Ctx) error {
 	clientID, err := optionalID(c.Query("client_id"))
 	if err != nil {
@@ -120,8 +133,12 @@ func (h invoiceHandlers) newForm(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
+	clientID, err := h.newClient(c)
+	if err != nil {
+		return err
+	}
 	return h.renderForm(c, views.InvoiceFormData{
-		ClientID: c.Query("client_id"), IssuedOn: today.String(),
+		ClientID: clientID, IssuedOn: today.String(),
 		Lines: make([]views.InvoiceFormLine, blankLines),
 	})
 }
@@ -278,7 +295,11 @@ func (h invoiceHandlers) fromTimeForm(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	return h.renderFromTime(c, views.InvoiceTimeData{ClientID: c.Query("client_id"), From: from, To: to})
+	clientID, err := h.newClient(c)
+	if err != nil {
+		return err
+	}
+	return h.renderFromTime(c, views.InvoiceTimeData{ClientID: clientID, From: from, To: to})
 }
 
 func parseRange(c *fiber.Ctx) (from, to dates.Date, err error) {

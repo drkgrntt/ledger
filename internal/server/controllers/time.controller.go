@@ -143,6 +143,17 @@ func timeList(c *fiber.Ctx, d Deps, fail timeErrors) error {
 	if p.Pickers, err = timePickers(c, d, uuid.Nil, uuid.Nil); err != nil {
 		return err
 	}
+	// New forms start with the client being looked at, else the only one.
+	client := p.ClientID
+	if client == "" && len(p.Pickers.Clients) == 1 {
+		client = p.Pickers.Clients[0].ID.String()
+	}
+	if fail.startForm == nil {
+		p.Start.ClientID = client
+	}
+	if fail.newForm == nil {
+		p.New.ClientID = client
+	}
 	if p.FilterClients, err = clients.List(ctx, d.DB, true); err != nil {
 		return err
 	}
@@ -165,6 +176,22 @@ func timeList(c *fiber.Ctx, d Deps, fail timeErrors) error {
 		p.NextURL = pageURL(f.Page + 1)
 	}
 	return Render(c, views.Time(p))
+}
+
+// timeSaved returns to the list showing day: the list opens on this month.
+func timeSaved(c *fiber.Ctx, d Deps, day dates.Date) error {
+	today, err := expensesToday(c.UserContext(), d)
+	if err != nil {
+		return err
+	}
+	year, month, _ := day.Time().Date()
+	if y, m, _ := today.Time().Date(); y == year && m == month {
+		return c.Redirect("/time", fiber.StatusSeeOther)
+	}
+	return c.Redirect("/time?"+url.Values{
+		"from": {dates.New(year, month, 1).String()},
+		"to":   {dates.New(year, month+1, 0).String()},
+	}.Encode(), fiber.StatusSeeOther)
 }
 
 // timeBack is where a timer button returns to. Only known pages are allowed.
@@ -194,7 +221,7 @@ func init() {
 			if err != nil {
 				return err
 			}
-			return c.Redirect("/time", fiber.StatusSeeOther)
+			return timeSaved(c, d, in.WorkDate)
 		})
 
 		app.Post("/time/timer/start", func(c *fiber.Ctx) error {
@@ -294,7 +321,7 @@ func init() {
 			if err != nil {
 				return err
 			}
-			return c.Redirect("/time", fiber.StatusSeeOther)
+			return timeSaved(c, d, in.WorkDate)
 		})
 
 		app.Post("/time/:id/delete", func(c *fiber.Ctx) error {

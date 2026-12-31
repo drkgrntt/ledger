@@ -7,6 +7,10 @@ notes go in `docs/PRIVATE.md` (gitignored).
 
 Built and deployed. Moving off FreshBooks is in progress.
 
+## Form defaults and browser timezone (branch `ux-pass`, 2026-12-30, not committed, not deployed)
+
+New records preselect the only client or category, create forms focus their main field, a saved time entry or expense from another month or year lands on a list showing it, and archiving a project asks first. Web requests use the browser's timezone (`tz` cookie, `static/js/tz.js`); `middleware.BrowserZone` puts it in the context and `dates.LocationOr` reads it. No migration. Tests: `internal/server/ux_defaults_test.go`, `timezone_test.go`.
+
 ## Feedback link (merged and deployed 2026-12-30)
 
 `GET /feedback` sends a signed-in user to the desk app with their email sealed in a short-lived token. Hidden and 404 unless `DESK_URL`, `DESK_PROJECT_ID` and `DESK_SECRET` are all set. No migration. Tests: `internal/server/feedback_test.go`.

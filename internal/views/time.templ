@@ -149,6 +149,7 @@ templ Time(p TimePage) {
 	@Layout("Time", "/time") {
 		@PageHeader("Time")
 		@ErrorMessage(p.StartError)
+		@needClient(len(p.Pickers.Clients))
 		@TimeRunning(p.Timer, "/time")
 		<details class="time-panel" open?={ p.Timer.Entry == nil || p.StartError != "" }>
 			<summary>Start a timer</summary>

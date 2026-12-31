@@ -66,16 +66,23 @@ func invoiceListURL(d InvoiceListData, page int) templ.SafeURL {
 	return templ.SafeURL("/invoices?" + q.Encode())
 }
 
-templ invoiceClientSelect(list []clients.Client, selected, blank string) {
+templ invoiceClientSelect(list []clients.Client, selected, blank string, focus bool) {
 	<div class="field">
 		<label for="client_id">Client</label>
-		<select id="client_id" name="client_id">
+		<select id="client_id" name="client_id" autofocus?={ focus }>
 			<option value="">{ blank }</option>
 			for _, c := range list {
 				<option value={ c.ID.String() } selected?={ c.ID.String() == selected }>{ c.Name }</option>
 			}
 		</select>
 	</div>
+}
+
+func newInvoiceURL(path, clientID string) templ.SafeURL {
+	if clientID != "" {
+		path += "?" + url.Values{"client_id": {clientID}}.Encode()
+	}
+	return templ.SafeURL(path)
 }
 
 templ invoiceBadge(status string) {
@@ -85,8 +92,8 @@ templ invoiceBadge(status string) {
 templ InvoiceList(d InvoiceListData) {
 	@Layout("Invoices", "/invoices") {
 		@PageHeader("Invoices") {
-			<a class="button" href="/invoices/new">New invoice</a>
-			<a class="button button-quiet" href="/invoices/from-time">From time</a>
+			<a class="button" href={ newInvoiceURL("/invoices/new", d.ClientID) }>New invoice</a>
+			<a class="button button-quiet" href={ newInvoiceURL("/invoices/from-time", d.ClientID) }>From time</a>
 		}
 		<p class="invoice-outstanding">Outstanding: <strong>{ money.Format(d.Page.OutstandingCents) }</strong></p>
 		<form method="get" action="/invoices" class="invoice-filters">
@@ -98,7 +105,7 @@ templ InvoiceList(d InvoiceListData) {
 					}
 				</select>
 			</div>
-			@invoiceClientSelect(d.Clients, d.ClientID, "All clients")
+			@invoiceClientSelect(d.Clients, d.ClientID, "All clients", false)
 			<button type="submit" class="button-quiet">Filter</button>
 		</form>
 		if len(d.Page.Invoices) == 0 {
@@ -178,7 +185,8 @@ templ InvoiceForm(d InvoiceFormData) {
 				action={ invoiceURL(d.ID, "") }
 			}
 		>
-			@invoiceClientSelect(d.Clients, d.ClientID, "Choose a client")
+			@invoiceClientSelect(d.Clients, d.ClientID, "Choose a client", d.ID == "")
+			@needClient(len(d.Clients))
 			@FormField("Issued", "issued_on", "date", d.IssuedOn, nil)
 			@FormField("Due (blank: 30 days after issue)", "due_on", "date", d.DueOn, nil)
 			<h2>Lines</h2>
@@ -214,7 +222,8 @@ templ InvoiceFromTime(d InvoiceTimeData) {
 		@PageHeader("Invoice unbilled time")
 		@ErrorMessage(d.Error)
 		<form method="post" action="/invoices/from-time" class="form">
-			@invoiceClientSelect(d.Clients, d.ClientID, "Choose a client")
+			@invoiceClientSelect(d.Clients, d.ClientID, "Choose a client", true)
+			@needClient(len(d.Clients))
 			@FormField("From", "from", "date", d.From, templ.Attributes{"required": true})
 			@FormField("To", "to", "date", d.To, templ.Attributes{"required": true})
 			<button type="submit">Create draft</button>

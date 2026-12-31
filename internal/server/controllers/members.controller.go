@@ -25,11 +25,16 @@ func init() {
 			if err != nil {
 				return err
 			}
+			loc, err := d.Settings.Location(c.UserContext())
+			if err != nil {
+				return err
+			}
 			if errMsg != "" {
 				c.Status(fiber.StatusUnprocessableEntity)
 			}
 			return Render(c, views.Members(views.MembersData{
 				Members: members, Me: middleware.UserID(c), OrgID: middleware.OrgID(c), Error: errMsg,
+				Location: loc,
 			}))
 		}
 

@@ -68,9 +68,9 @@ templ MileageTrips(v MileageList) {
 	}
 }
 
-templ mileageFields(f MileageForm, clients []ExpenseOption) {
+templ mileageFields(f MileageForm, clients []ExpenseOption, focus bool) {
 	@FormField("Date", "date", "date", f.Date, templ.Attributes{"required": true})
-	@FormField("Miles", "miles", "text", f.Miles, templ.Attributes{"required": true, "inputmode": "decimal", "autocomplete": "off"})
+	@FormField("Miles", "miles", "text", f.Miles, templ.Attributes{"required": true, "inputmode": "decimal", "autocomplete": "off", "autofocus": focus})
 	@FormField("From", "origin", "text", f.Origin, templ.Attributes{"maxlength": "500"})
 	@FormField("To", "destination", "text", f.Destination, templ.Attributes{"maxlength": "500"})
 	@FormField("Purpose", "purpose", "text", f.Purpose, templ.Attributes{"maxlength": "500"})
@@ -82,7 +82,7 @@ templ MileageNew(f MileageForm, clients []ExpenseOption, message string) {
 		@PageHeader("Add trip")
 		@ErrorMessage(message)
 		<form method="post" action="/mileage" class="form">
-			@mileageFields(f, clients)
+			@mileageFields(f, clients, true)
 			<button type="submit">Save</button>
 		</form>
 	}
@@ -95,7 +95,7 @@ templ MileageEdit(id string, f MileageForm, clients []ExpenseOption, message str
 		}
 		@ErrorMessage(message)
 		<form method="post" action={ templ.SafeURL("/mileage/" + id) } class="form">
-			@mileageFields(f, clients)
+			@mileageFields(f, clients, false)
 			<button type="submit">Save</button>
 		</form>
 	}

@@ -33,7 +33,8 @@ func init() {
 			if err != nil {
 				return err
 			}
-			return Render(c, views.ExpensesNew(views.ExpenseForm{Date: today.String()}, choices, ""))
+			form := views.ExpenseForm{Date: today.String(), CategoryID: onlyOption(choices.Categories)}
+			return Render(c, views.ExpensesNew(form, choices, ""))
 		})
 
 		app.Post("/expenses", func(c *fiber.Ctx) error {
@@ -80,7 +81,7 @@ func init() {
 			in, err := expensesInput(form)
 			if err == nil {
 				if err = expenses.Update(c.UserContext(), d.DB, id, in); err == nil {
-					return c.Redirect("/expenses", fiber.StatusSeeOther)
+					return expensesSaved(c, d, in.SpentOn)
 				}
 			}
 			return expensesFormError(c, err, func(msg string) (templ.Component, error) {
@@ -226,6 +227,30 @@ func expensesList(c *fiber.Ctx, d Deps) error {
 		return err
 	}
 	return Render(c, views.ExpensesList(v, choices))
+}
+
+// onlyOption preselects a required picker that offers a single choice.
+func onlyOption(options []views.ExpenseOption) string {
+	if len(options) != 1 {
+		return ""
+	}
+	return options[0].Value
+}
+
+// expensesSaved returns to the list showing day: the list opens on this year.
+func expensesSaved(c *fiber.Ctx, d Deps, day dates.Date) error {
+	today, err := expensesToday(c.UserContext(), d)
+	if err != nil {
+		return err
+	}
+	year := day.Time().Year()
+	if year == today.Time().Year() {
+		return c.Redirect("/expenses", fiber.StatusSeeOther)
+	}
+	return c.Redirect("/expenses?"+url.Values{
+		"from": {dates.New(year, 1, 1).String()},
+		"to":   {dates.New(year, 12, 31).String()},
+	}.Encode(), fiber.StatusSeeOther)
 }
 
 func expensesPageURLs(path string, query url.Values, page, pages int) (prev, next string) {
