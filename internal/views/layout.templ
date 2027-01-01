@@ -5,6 +5,8 @@ import (
 	"ledger/internal/demo"
 	"ledger/internal/orgctx"
 	"ledger/internal/theme"
+
+	"github.com/drkgrntt/appkit/ui"
 )
 
 // FeedbackOn shows the Feedback link. Set once, when the app is built.
@@ -88,11 +90,7 @@ templ navLinks(active string) {
 // settingsLink sits apart from the sections. It holds the account, theme and
 // org settings pages, which all pass "/settings" except Account.
 templ settingsLink(active string) {
-	if active == "/settings" || active == "/account" {
-		<a href="/settings" aria-current="page">Settings</a>
-	} else {
-		<a href="/settings">Settings</a>
-	}
+	@ui.SettingsLink(active, "/account")
 }
 
 // orgMenu switches the working org. It shows only for someone in more than one.

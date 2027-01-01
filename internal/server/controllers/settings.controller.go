@@ -1,11 +1,10 @@
 package controllers
 
 import (
-	"time"
-
 	"github.com/gofiber/fiber/v2"
 
-	"ledger/internal/theme"
+	"github.com/drkgrntt/appkit/theme"
+
 	"ledger/internal/views"
 )
 
@@ -15,17 +14,7 @@ func init() {
 			return Render(c, views.Settings())
 		})
 
-		// The choice only changes how pages look for this browser, so it lives in
-		// a cookie and needs no role.
-		app.Post("/settings/theme", func(c *fiber.Ctx) error {
-			value := theme.Parse(c.FormValue("theme"))
-			cookie := &fiber.Cookie{Name: theme.Cookie, Value: value, Path: "/", HTTPOnly: true, Secure: d.SecureCookies,
-				SameSite: fiber.CookieSameSiteLaxMode, Expires: d.Now().AddDate(1, 0, 0)}
-			if value == "" { // System: forget the choice
-				cookie.Expires = time.Unix(0, 0)
-			}
-			c.Cookie(cookie)
-			return c.Redirect("/settings", fiber.StatusSeeOther)
-		})
+		// The choice is a cookie for this browser, so it needs no role.
+		app.Post(theme.Path, theme.Handler(d.SecureCookies, d.Now))
 	})
 }

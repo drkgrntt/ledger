@@ -60,8 +60,8 @@ github.com/docker/go-connections v0.8.2 h1:9d9DEokx5W7qlr0shkFXIxEA7+TTD+llwzcyk
 github.com/docker/go-connections v0.8.2/go.mod h1:no1qkHdjq7kLMGUXYAduOhYPSJxxvgWBh7ogVvptn3Q=
 github.com/docker/go-units v0.5.0 h1:69rxXcBk27SvSaaxTtLh/8llcHD8vYHT7WSdRZ/jvr4=
 github.com/docker/go-units v0.5.0/go.mod h1:fgPhTUdO+D/Jk86RDLlptpiXQzgHJF7gydDDbaIK4Dk=
-github.com/drkgrntt/appkit v0.5.0 h1:X9mGx8uE8wQxHJ1LaWUA5cOrxTJxgnpbWbtv5O/J/rA=
-github.com/drkgrntt/appkit v0.5.0/go.mod h1:Pgfw1X/bJMLnVr5ndF2GQNU9wodLOORqOXPE5q6Yrs8=
+github.com/drkgrntt/appkit v0.6.0 h1:rRKkQIZAKlVCEPu25OOu8Pu9k2FpNs0B4nVmeOdmB4k=
+github.com/drkgrntt/appkit v0.6.0/go.mod h1:UKuFVMjZbK5X30oDIYOpm5CLWpXO1UcBLaae/+caGwY=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=
 github.com/ebitengine/purego v0.10.1 h1:dewVBCBT2GaMu1SrNTYxQhgQBethzfhiwvZiLGP/qyY=

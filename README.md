@@ -95,7 +95,7 @@ read-only token is not offered the write tools.
 - `internal/<domain>`: all SQL and business rules. A `Store` with `New(db)`.
 - `internal/server/controllers/<section>.controller.go`: parse, call the domain, render. No SQL.
 - `internal/views/<section>.templ`: one package, so prefix names with the section.
-- `web/static/css/<section>.css`: already linked. Shared styles are in `app.css`.
+- `web/static/css/<section>.css`: already linked. Styles ledger's pages share are in `app.css`, served with appkit's `ui/base.css` in front of it (the rules all the apps share).
 - Replace your section's placeholder files; don't edit shared ones.
 
 **Controllers and jobs** register themselves in `init()`:

@@ -1,10 +1,9 @@
 package views
 
 import (
-	"strconv"
+	"github.com/drkgrntt/appkit/ui"
 
 	"ledger/internal/orgctx"
-	"ledger/internal/theme"
 )
 
 templ Settings() {
@@ -27,18 +26,8 @@ templ Settings() {
 				<li><a href="/settings/export">Export</a></li>
 			}
 		</ul>
-		@themePicker()
+		@ui.ThemePicker()
 		<h2>Session</h2>
 		@logoutForm()
 	}
-}
-
-// themePicker overrides the device's light or dark setting for this browser.
-templ themePicker() {
-	<h2>Appearance</h2>
-	<form method="post" action="/settings/theme" class="actions">
-		for _, choice := range []struct{ Value, Label string }{ {"", "System"}, {"light", "Light"}, {"dark", "Dark"} } {
-			<button type="submit" name="theme" value={ choice.Value } class="button-quiet" aria-pressed={ strconv.FormatBool(theme.From(ctx) == choice.Value) }>{ choice.Label }</button>
-		}
-	</form>
 }
