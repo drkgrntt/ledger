@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/drkgrntt/appkit/usage"
 	"github.com/google/uuid"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -213,7 +214,14 @@ func (t tools) dateRange(ctx context.Context, fromText, toText string) (from, to
 	return from, to, err
 }
 
+type usageInput struct {
+	Days  int  `json:"days,omitempty"`
+	ByDay bool `json:"by_day,omitempty"`
+}
+
 func (t tools) addReadTools(s *sdk.Server) {
+	add(s, "usage_report", "How often each signed-in page (by route pattern) and tool was used over the last days (default 30, at most 365; by_day splits them by UTC day). Owners only: your org's, by member.", true,
+		func(ctx context.Context, in usageInput) (any, error) { return usage.Read(ctx, in.Days, in.ByDay) })
 	add(s, "search_clients", "Find clients and their active projects, with ids and rates.", true, t.searchClients)
 	add(s, "search_time", "List time entries in a date range, newest first, with totals for the whole range.", true, t.searchTime)
 	add(s, "search_invoices", "List invoices, newest first, without lines.", true, t.searchInvoices)

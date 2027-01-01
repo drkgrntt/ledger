@@ -590,7 +590,8 @@ func TestAnAPITokenIsLimitedToItsOrg(t *testing.T) {
 	// Every tool is covered here, so a new tool cannot ship unchecked.
 	covered := []string{"search_clients", "search_time", "search_invoices", "get_invoice", "outstanding", "search_expenses",
 		"search_trips", "list_categories", "list_recurring_rules", "profit_and_loss", "get_business_settings", "list_mileage_rates",
-		"create_client", "create_category", "create_mileage_rate", "update_business_settings"}
+		"create_client", "create_category", "create_mileage_rate", "update_business_settings",
+		"usage_report"} // usage_test.go
 	for _, c := range toolCases() {
 		covered = append(covered, c.tool)
 	}

@@ -24,6 +24,8 @@ A multi-tenant replacement for FreshBooks: time, clients, invoices, expenses, mi
 
 MCP clients can also sign in with OAuth: appkit's `oauth` package, mounted from `controllers/oauth.controller.go` (`/oauth/*`, metadata under `/.well-known/`; only `/oauth/register` and `/oauth/token` skip the origin check). A connection is for one org, and only an owner can make one. Disconnect, a new password, sign out everywhere, removing the member and demoting them end it; API tokens are separate and unchanged. The redirect address list is in appkit (`oauth/redirect.go`).
 
+Usage counts: appkit's `usage` package counts signed-in pages (by route pattern) and MCP tool calls per org, user and UTC day in `usage_counts`, kept a year, and the demo is left out (`middleware/usage.go`). An owner reads their org's with the `usage_report` tool. Only a route pattern or a registered tool name is ever stored: never pass it request text. Its age-based prune is the one delete that spans orgs, and it lives in appkit.
+
 Docs do not prevent mistakes, tests do. These are enforced by `internal/database/tenancy_test.go`, `sqllint_test.go` and `internal/server/tenancy_test.go`. If a rule and a test disagree, change the test only with the owner's say-so. Design and history: `docs/multi-tenant-plan.md`.
 
 1. Every owned table has `org_id uuid NOT NULL`. A new table is either owned

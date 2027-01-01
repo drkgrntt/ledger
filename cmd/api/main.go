@@ -43,6 +43,15 @@ func run() error {
 
 	// Anything but an explicit "local" gets the production settings.
 	d := deps.New(db, os.Getenv("APP_ENV") != "local")
+	// Write the last usage counts once the server has stopped. Runs before the
+	// database closes.
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := d.Usage.Close(ctx); err != nil {
+			slog.Warn("usage counts not written", "error", err)
+		}
+	}()
 	app, err := server.New(d, os.Getenv("APP_BASE_URL"))
 	if err != nil {
 		return err

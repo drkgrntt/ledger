@@ -37,6 +37,7 @@ func mountMCP(app *fiber.App, d deps.Deps, baseURL string) {
 					return nil, err
 				}
 				return func(ctx context.Context) context.Context {
+					ctx = middleware.UsageContext(ctx, d.Usage, grant.OrgID, grant.UserID)
 					return mcp.WithWrite(orgctx.WithUser(orgctx.With(ctx, grant.OrgID), grant.UserID), grant.CanWrite)
 				}, nil
 			}
@@ -51,7 +52,13 @@ func mountMCP(app *fiber.App, d deps.Deps, baseURL string) {
 			if userErr != nil && !errors.Is(userErr, auth.ErrNotMember) {
 				return nil, userErr
 			}
+			// Usage is the maker's only, never the owner standing in for them.
+			maker := uuid.Nil
+			if userErr == nil && user == token.CreatedByUserID {
+				maker = user
+			}
 			return func(ctx context.Context) context.Context {
+				ctx = middleware.UsageContext(ctx, d.Usage, token.OrgID, maker)
 				ctx = orgctx.With(ctx, token.OrgID)
 				if userErr == nil {
 					ctx = orgctx.WithUser(ctx, user)

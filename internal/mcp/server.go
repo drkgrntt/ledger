@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/drkgrntt/appkit/usage"
 	"github.com/google/uuid"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -121,6 +122,7 @@ func register[In any](s *sdk.Server, name, description string, readOnly, destruc
 		defer cancel()
 		out, err := fn(ctx, in)
 		if err == nil {
+			usage.CountTool(ctx, name)
 			return nil, out, nil
 		}
 		if msg, ok := apperr.Message(err); ok {

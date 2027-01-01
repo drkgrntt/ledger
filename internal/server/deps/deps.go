@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"github.com/drkgrntt/appkit/account"
 	"github.com/drkgrntt/appkit/oauth"
+	"github.com/drkgrntt/appkit/usage"
 	"github.com/google/uuid"
 	"ledger/internal/demo"
 	"log/slog"
@@ -40,6 +41,8 @@ type Deps struct {
 	// OAuth keeps the connections made by signing in from an MCP client.
 	OAuth   oauth.Store
 	BaseURL string // for links in email
+	// Usage counts which pages and MCP tools are used. main closes it.
+	Usage *usage.Recorder
 }
 
 // connections is sign-in for MCP clients. The demo account and org never
@@ -53,7 +56,7 @@ var connections = oauth.New(oauth.Options{
 // New wires the standard dependencies with the real clock.
 func New(db *sql.DB, secureCookies bool) Deps {
 	return Deps{
-		DB: db, OAuth: connections,
+		DB: db, OAuth: connections, Usage: usage.New(db, usage.Options{Orgs: true}),
 		Auth:             auth.New(db),
 		Settings:         settings.New(db),
 		Now:              time.Now,

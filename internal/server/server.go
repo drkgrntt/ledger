@@ -51,6 +51,8 @@ func New(d deps.Deps, baseURL string) (*fiber.App, error) {
 	app.Use(sameOrigin)
 	app.Use(middleware.Theme())
 	app.Use(middleware.RequireAuth(d))
+	// After auth: only signed-in pages are counted.
+	app.Use(middleware.Usage(d.Usage))
 	app.Use(middleware.BrowserZone)
 	// The handler falls through on a missing file, and /static skips auth, so stop
 	// there or a later catch-all route would be open.
