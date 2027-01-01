@@ -12,7 +12,7 @@ A multi-tenant replacement for FreshBooks: time, clients, invoices, expenses, mi
 
 - Money is integer cents. Never floats.
 - SQL and business rules live in `internal/<domain>`, not controllers or MCP tools.
-- Every new route requires auth, except `/request-access`: a GET-only page, shown only when `ACCESS_FORM_URL` is set, that posts to an external form service and stores nothing. Accounts and orgs are made by command (`createorg`, `createuser`); there is no signup. `/mcp` takes an API token, which belongs to one org. A person can be in several orgs and switches from the top bar. Roles are `owner` and `member`; only an owner changes the business profile, API tokens and members (`RequireOwner`).
+- Every new route requires auth, except the account recovery paths (`/forgot-password`, `/reset-password`, `/confirm-email`, `/account-link.js`) and `/request-access`: a GET-only page, shown only when `ACCESS_FORM_URL` is set, that posts to an external form service and stores nothing. Accounts and orgs are made by command (`createorg`, `createuser`); there is no signup. `/mcp` takes an API token, which belongs to one org. A person can be in several orgs and switches from the top bar. Roles are `owner` and `member`; only an owner changes the business profile, API tokens and members (`RequireOwner`).
 - Imports are idempotent and dry-run by default.
 - Server, security and real-data notes go in `docs/PRIVATE.md`, never in tracked files.
 - Never commit `.env`, FreshBooks exports or receipts. The importer handles real financial data.
@@ -20,7 +20,7 @@ A multi-tenant replacement for FreshBooks: time, clients, invoices, expenses, mi
 
 ## Tenancy rules
 
-`internal/apperr`, `internal/orgctx`, `internal/database`, the SQL lint and the rate limit, header and origin middleware are thin wrappers over `github.com/drkgrntt/appkit`; change shared behavior there. Password hashing, sign-in, change and reset use its `password` package; ending sessions and the demo refusal stay in `internal/auth`.
+`internal/apperr`, `internal/orgctx`, `internal/database`, the SQL lint and the rate limit, header and origin middleware are thin wrappers over `github.com/drkgrntt/appkit`; change shared behavior there. Password hashing, sign-in, change and reset use its `password` package; ending sessions and the demo refusal stay in `internal/auth`. Forgot password, change email and sign out everywhere are appkit's `account` package, mounted in `controllers/account.controller.go`; they need the Mailgun variables (except sign out everywhere), refuse the demo account, and a trigger on `users` drops pending links when the password or email changes. A web password reset keeps API tokens and says so; confirming a new email needs that account's session.
 
 Docs do not prevent mistakes, tests do. These are enforced by `internal/database/tenancy_test.go`, `sqllint_test.go` and `internal/server/tenancy_test.go`. If a rule and a test disagree, change the test only with the owner's say-so. Design and history: `docs/multi-tenant-plan.md`.
 

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"github.com/drkgrntt/appkit/session"
@@ -50,4 +51,9 @@ func (s *Service) DeleteSession(ctx context.Context, token string) error {
 // PruneSessions removes expired sessions, one org at a time.
 func (s *Service) PruneSessions(ctx context.Context, now time.Time) (int64, error) {
 	return sessions.Prune(ctx, s.db, now)
+}
+
+// EndSessions signs an account out everywhere, inside tx.
+func (s *Service) EndSessions(ctx context.Context, tx *sql.Tx, userID uuid.UUID) error {
+	return sessions.EndAll(ctx, tx, userID)
 }

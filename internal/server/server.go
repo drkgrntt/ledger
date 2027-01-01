@@ -55,6 +55,7 @@ func New(d deps.Deps, baseURL string) (*fiber.App, error) {
 		func(*fiber.Ctx) error { return fiber.ErrNotFound })
 
 	views.FeedbackOn = d.Desk != nil
+	d.BaseURL = baseURL
 	controllers.Mount(app, d)
 	mountMCP(app, d, baseURL)
 	return app, nil

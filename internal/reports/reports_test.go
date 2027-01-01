@@ -227,7 +227,10 @@ func export(t *testing.T, s *reports.Stream, err error) []byte {
 func TestExportCoversTheSchema(t *testing.T) {
 	t.Parallel()
 	db := testutil.NewDB(t)
-	excluded := []string{"users.password_hash", "api_tokens.token_hash", "receipts.bytes"}
+	excluded := []string{"users.password_hash", "api_tokens.token_hash", "receipts.bytes",
+		// A forgot password or change email link that is still waiting.
+		"users.reset_token_hash", "users.reset_expires_at", "users.new_email",
+		"users.email_token_hash", "users.email_expires_at"}
 	exported := map[string][]string{}
 	for _, table := range reports.ExportTables {
 		exported[table.Name] = table.Columns

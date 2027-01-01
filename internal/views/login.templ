@@ -1,6 +1,8 @@
 package views
 
-templ Login(email, message string, requestAccess bool) {
+import "github.com/drkgrntt/appkit/account"
+
+templ Login(email, message string, requestAccess, forgot bool) {
 	@document("Log in") {
 		<main class="page page-narrow">
 			<h1>ledger</h1>
@@ -10,6 +12,9 @@ templ Login(email, message string, requestAccess bool) {
 				@FormField("Password", "password", "password", "", templ.Attributes{"required": true, "autocomplete": "current-password"})
 				<button type="submit">Log in</button>
 			</form>
+			if forgot {
+				@account.ForgotLink()
+			}
 			if requestAccess {
 				<p><a href="/request-access">Request access</a></p>
 			}

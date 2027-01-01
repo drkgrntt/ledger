@@ -1,0 +1,8 @@
+package views
+
+// SignedOut is a page for someone with no session, around a body from appkit.
+templ SignedOut(title string, body templ.Component) {
+	@document(title) {
+		@body
+	}
+}

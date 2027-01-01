@@ -3,6 +3,7 @@ package views
 import (
 	"context"
 
+	"github.com/drkgrntt/appkit/account"
 	"github.com/drkgrntt/appkit/ui"
 
 	"ledger/internal/orgctx"
@@ -69,5 +70,8 @@ templ Settings(d SettingsData) {
 		@ui.ThemePicker()
 		<h2>Session</h2>
 		@logoutForm()
+		if !d.Demo {
+			@account.SignOutEverywhere()
+		}
 	}
 }

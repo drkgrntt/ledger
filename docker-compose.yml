@@ -3,6 +3,8 @@ services:
     build: .
     container_name: ledger-web
     restart: unless-stopped
+    # Time for mail still sending to finish before Docker stops the app.
+    stop_grace_period: 75s
     # Postgres and nginx run natively on the host.
     network_mode: host
     env_file:

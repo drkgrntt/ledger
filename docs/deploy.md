@@ -33,7 +33,7 @@ Copy the repo to the server, then `cp .env.example .env`, `chmod 600 .env` and s
 | `APP_BASE_URL` | `https://ledger.example.com` |
 | `DB_HOST` `DB_PORT` | `localhost` `5432` |
 | `DB_DATABASE` `DB_USERNAME` `DB_PASSWORD` | from step 1 |
-| `MG_DOMAIN` `MG_KEY` `MG_FROM` | from Mailgun |
+| `MG_DOMAIN` `MG_KEY` `MG_FROM` | from Mailgun. Also needed for "Forgot password?" and the account email change |
 | `MG_API_BASE` | only for an EU domain: `https://api.eu.mailgun.net/v3` |
 | `OWNER_EMAIL` | where backup failures go |
 | `R2_ACCOUNT_ID` `R2_ACCESS_KEY_ID` `R2_SECRET_ACCESS_KEY` `R2_BUCKET` | from Cloudflare |

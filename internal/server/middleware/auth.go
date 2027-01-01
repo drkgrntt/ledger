@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/drkgrntt/appkit/account"
 	"github.com/drkgrntt/appkit/session"
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
@@ -27,7 +28,8 @@ const (
 // routes, so a new route is protected unless it is added here. /request-access
 // is GET-only and shows a form that posts to another service.
 func public(path string) bool {
-	return path == "/login" || path == "/health" || path == "/request-access" || path == MCPPath || strings.HasPrefix(path, "/static/")
+	// Forgot password and the two emailed links are used signed out.
+	return account.Public(path) || path == "/login" || path == "/health" || path == "/request-access" || path == MCPPath || strings.HasPrefix(path, "/static/")
 }
 
 // RequireAuth loads the session, rotating it about once a day.

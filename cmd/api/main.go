@@ -70,6 +70,8 @@ func run() error {
 		return err
 	case <-ctx.Done():
 		slog.Info("shutting down")
-		return app.ShutdownWithTimeout(10 * time.Second)
+		err := app.ShutdownWithTimeout(10 * time.Second)
+		d.Tasks.Wait() // account email still being sent
+		return err
 	}
 }
