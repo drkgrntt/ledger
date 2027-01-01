@@ -65,7 +65,7 @@ no longer in the org, to its oldest owner.
 | `OWNER_EMAIL` | told about failed backups |
 | `R2_ACCOUNT_ID` `R2_ACCESS_KEY_ID` `R2_SECRET_ACCESS_KEY` `R2_BUCKET` | nightly backups, `APP_ENV=production` only |
 
-Deploy steps and the restore test: [docs/deploy.md](docs/deploy.md).
+Deploy steps and the restore test: [docs/deploy.md](docs/deploy.md). CI runs the tests and `govulncheck ./...`.
 
 nginx must **overwrite** the header (`proxy_set_header X-Real-IP $remote_addr;`). The login
 rate limit keys on it, so a client-supplied value would bypass the limit.
