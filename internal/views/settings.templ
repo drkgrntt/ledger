@@ -1,12 +1,52 @@
 package views
 
 import (
+	"context"
+
 	"github.com/drkgrntt/appkit/ui"
 
 	"ledger/internal/orgctx"
 )
 
-templ Settings() {
+// SettingsData is the settings page. OrgName and Error are set when a rename is
+// refused; Demo marks the demo org, which keeps its name.
+type SettingsData struct {
+	OrgName, Error string
+	Demo           bool
+}
+
+// currentOrgName is the name of the org the session is working in.
+func currentOrgName(ctx context.Context) string {
+	for _, c := range orgctx.Choices(ctx) {
+		if c.Current {
+			return c.Name
+		}
+	}
+	return ""
+}
+
+// organization is the owner's section: the org's name and its people.
+templ organization(d SettingsData) {
+	<h2>Organization</h2>
+	if d.Demo {
+		<p class="muted">This is the demo account, so the org can't be renamed.</p>
+	} else {
+		@ErrorMessage(d.Error)
+		<form method="post" action="/settings/organization" class="form">
+			if d.Error != "" {
+				@FormField("Name", "name", "text", d.OrgName, templ.Attributes{"required": true, "maxlength": "100"})
+			} else {
+				@FormField("Name", "name", "text", currentOrgName(ctx), templ.Attributes{"required": true, "maxlength": "100"})
+			}
+			<div class="actions"><button type="submit">Rename</button></div>
+		</form>
+	}
+	<ul class="link-list">
+		<li><a href="/settings/members">Members</a></li>
+	</ul>
+}
+
+templ Settings(d SettingsData) {
 	@Layout("Settings", "/settings") {
 		@PageHeader("Settings")
 		<ul class="link-list">
@@ -20,12 +60,12 @@ templ Settings() {
 				<li><a href="/settings/tokens">API tokens</a></li>
 			}
 			if orgctx.IsOwner(ctx) {
-				<li><a href="/settings/members">Members</a></li>
-			}
-			if orgctx.IsOwner(ctx) {
 				<li><a href="/settings/export">Export</a></li>
 			}
 		</ul>
+		if orgctx.IsOwner(ctx) {
+			@organization(d)
+		}
 		@ui.ThemePicker()
 		<h2>Session</h2>
 		@logoutForm()

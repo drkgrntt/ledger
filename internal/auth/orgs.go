@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"ledger/internal/apperr"
+	"ledger/internal/demo"
 )
 
 // Roles. An owner may change org settings, API tokens and members; a member has
@@ -24,6 +27,9 @@ const (
 // not found, so an org id the user cannot use looks like one that does not exist.
 var ErrNotMember = errors.New("that account is not a member of that org")
 
+// DemoOrgNameMessage is why the demo org keeps its name.
+const DemoOrgNameMessage = "This is the demo account, so the org can't be renamed."
+
 // Org is an org a user belongs to.
 type Org struct {
 	ID   uuid.UUID
@@ -31,11 +37,20 @@ type Org struct {
 	Role string
 }
 
+// orgName trims and checks a name, for a new org and a rename alike.
+func orgName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 100 || !utf8.ValidString(name) || strings.ContainsFunc(name, unicode.IsControl) {
+		return "", apperr.Invalid("An org name is 1 to 100 characters.")
+	}
+	return name, nil
+}
+
 // CreateOrg makes an org with its default business profile and no people.
 func (s *Service) CreateOrg(ctx context.Context, name string) (uuid.UUID, error) {
-	name = strings.TrimSpace(name)
-	if name == "" || len(name) > 100 {
-		return uuid.Nil, apperr.Invalid("An org name is 1 to 100 characters.")
+	name, err := orgName(name)
+	if err != nil {
+		return uuid.Nil, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -54,6 +69,35 @@ func (s *Service) CreateOrg(ctx context.Context, name string) (uuid.UUID, error)
 		return uuid.Nil, fmt.Errorf("create org: %w", err)
 	}
 	return id, nil
+}
+
+// RenameOrg changes the org's name, at the request of actor (an owner). The
+// demo login is shared, so its org keeps its name. The business name on
+// invoices is a separate setting and is not touched.
+func (s *Service) RenameOrg(ctx context.Context, actor, orgID uuid.UUID, name string) error {
+	if orgID == demo.OrgID {
+		return apperr.Invalid(DemoOrgNameMessage)
+	}
+	name, err := orgName(name)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("rename org: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	owners, err := lockOwners(ctx, tx, orgID)
+	if err != nil {
+		return err
+	}
+	if !owners[actor] {
+		return ErrNotOwner
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE orgs SET name = $2 WHERE id = $1`, orgID, name); err != nil {
+		return fmt.Errorf("rename org: %w", err)
+	}
+	return tx.Commit()
 }
 
 // AddMember puts a user in an org with a role, or changes the role they have.

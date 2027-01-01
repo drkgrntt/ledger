@@ -7,6 +7,10 @@ notes go in `docs/PRIVATE.md` (gitignored).
 
 Built and deployed. Moving off FreshBooks is in progress.
 
+## Organization section (2026-12-31, not committed, not deployed, no migration)
+
+Settings has an owner-only Organization section: rename the org (`POST /settings/organization`, org from the session, demo org refused) and the Members link (`/settings/members`). The business name on invoice emails and PDFs is a separate setting (`business_settings.name`) and does not change.
+
 ## Paid by on expenses (2026-12-31, not committed, not deployed)
 
 Optional "Paid by" and "Paid back on" on an expense, with an "Owed to" line per person on the expenses page. Hidden in a one-member org. Migration `00008_expense_paid_by.sql`, so back up before deploying. Plan: `docs/paid-by-plan.md`. Tests: `internal/expenses/payers_test.go`, `internal/server/paid_by_test.go`.
