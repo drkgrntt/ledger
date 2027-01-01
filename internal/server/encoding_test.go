@@ -8,6 +8,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/drkgrntt/appkit/mcpauth"
+	"github.com/google/uuid"
 )
 
 // A compressed body is decompressed with no size limit, so BodyLimit would not
@@ -33,7 +36,7 @@ func TestCompressedRequestsAreRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, route := range []string{"POST /login", "POST /oauth/token", "POST /oauth/register", "POST /mcp"} {
+	for _, route := range []string{"POST /login", "POST /oauth/token", "POST /oauth/register", "POST /mcp", "POST " + mcpauth.OrgPath(uuid.New())} {
 		method, path, _ := strings.Cut(route, " ")
 		path = strings.TrimSpace(path)
 		req := httptest.NewRequest(method, path, bytes.NewReader(packed.Bytes()))

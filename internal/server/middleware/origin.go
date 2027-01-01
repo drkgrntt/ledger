@@ -4,6 +4,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 
 	"github.com/drkgrntt/appkit/httpx"
+	"github.com/drkgrntt/appkit/mcpauth"
 	"github.com/drkgrntt/appkit/oauth"
 )
 
@@ -12,6 +13,6 @@ func SameOrigin(baseURL string) (fiber.Handler, error) {
 	return httpx.SameOrigin(baseURL, func(path string) bool {
 		// MCP takes a bearer token, never a cookie, and checks Origin itself.
 		// A connector's server registers and gets tokens with no cookie either.
-		return path == MCPPath || oauth.CookieFree(path)
+		return mcpauth.IsPath(path) || oauth.CookieFree(path)
 	})
 }

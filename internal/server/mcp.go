@@ -67,9 +67,8 @@ func mountMCP(app *fiber.App, d deps.Deps, baseURL string) {
 			}, nil
 		},
 	})
-	app.Get(middleware.MCPPath, serve)
-	app.Post(middleware.MCPPath, serve)
-	app.Delete(middleware.MCPPath, serve)
+	// /mcp, and each org's own address, which takes only that org's credentials.
+	mcpauth.Mount(app, serve)
 }
 
 // tokenUser is who a token's work is credited to: its maker while they are

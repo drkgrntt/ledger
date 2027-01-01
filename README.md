@@ -72,7 +72,7 @@ rate limit keys on it, so a client-supplied value would bypass the limit.
 
 ## MCP
 
-To connect Claude or ChatGPT, add a custom connector with the address `https://<your host>/mcp`. It sends you to the app to log in and approve it; tick "Allow changes" there to let it write. Only an org owner can connect one, and it reaches the one org picked on that page. Connected apps are listed, and disconnected, under Settings. This needs HTTPS and `APP_BASE_URL` set to the public address.
+To connect Claude or ChatGPT, add a custom connector with your organization's own address, shown under Settings: `https://<your host>/mcp/o/<org id>`. Each organization has its own, so you can add one connector per organization; name each after it. It sends you to the app to log in and approve it; tick "Allow changes" there to let it write. Only an org owner can connect one, and it reaches that organization only. The plain `/mcp` address still works; there the organization is picked on the consent page. Connected apps are listed, and disconnected, under Settings. This needs HTTPS and `APP_BASE_URL` set to the public address.
 
 Claude Code (and other MCP clients) can read, add and change records at `/mcp`,
 including voiding invoices and changing business settings. API tokens, the

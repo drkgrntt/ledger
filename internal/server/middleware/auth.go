@@ -7,6 +7,7 @@ import (
 
 	"github.com/drkgrntt/appkit/account"
 	"github.com/drkgrntt/appkit/invite"
+	"github.com/drkgrntt/appkit/mcpauth"
 	"github.com/drkgrntt/appkit/oauth"
 	"github.com/drkgrntt/appkit/session"
 	"github.com/gofiber/fiber/v2"
@@ -31,7 +32,7 @@ const (
 // is GET-only and shows a form that posts to another service.
 func public(path string) bool {
 	// Forgot password, the two emailed links and an invite are used signed out.
-	return account.Public(path) || invite.Public(path) || oauth.Public(path) || path == "/login" || path == "/health" || path == "/request-access" || path == MCPPath || strings.HasPrefix(path, "/static/")
+	return account.Public(path) || invite.Public(path) || oauth.Public(path) || path == "/login" || path == "/health" || path == "/request-access" || mcpauth.IsPath(path) || strings.HasPrefix(path, "/static/")
 }
 
 // RequireAuth loads the session, rotating it about once a day.
