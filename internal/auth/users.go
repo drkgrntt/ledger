@@ -50,41 +50,12 @@ func (s *Service) CreateUser(ctx context.Context, email, password string) (uuid.
 // out everywhere. Other accounts, and every org's API tokens, are untouched.
 func (s *Service) SetPassword(ctx context.Context, email, password string) error {
 	_, err := passwords.Reset(ctx, s.db, email, password, "update user", func(ctx context.Context, tx *sql.Tx, id uuid.UUID) error {
-		return endSessions(ctx, tx, id)
+		return sessions.EndAll(ctx, tx, id)
 	})
 	if errors.Is(err, passwords.ErrNoUser) {
 		return ErrNoUser
 	}
 	return err
-}
-
-// endSessions signs an account out of every org. Sessions are per org, so it
-// goes org by org.
-func endSessions(ctx context.Context, tx *sql.Tx, userID uuid.UUID) error {
-	rows, err := tx.QueryContext(ctx, `SELECT id FROM orgs`)
-	if err != nil {
-		return err
-	}
-	var orgs []uuid.UUID
-	for rows.Next() {
-		var org uuid.UUID
-		if err := rows.Scan(&org); err != nil {
-			rows.Close()
-			return err
-		}
-		orgs = append(orgs, org)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, org := range orgs {
-		if _, err := tx.ExecContext(ctx,
-			`DELETE FROM sessions WHERE org_id = $1 AND user_id = $2`, org, userID); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // DemoPasswordMessage is why the demo account keeps its password.
@@ -103,7 +74,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, current,
 		return apperr.Invalid(DemoPasswordMessage)
 	}
 	return passwords.Change(ctx, s.db, userID, current, next, passwords.CheckEmail, func(ctx context.Context, tx *sql.Tx, userID uuid.UUID) error {
-		if err := endSessions(ctx, tx, userID); err != nil {
+		if err := sessions.EndAll(ctx, tx, userID); err != nil {
 			return fmt.Errorf("end sessions: %w", err)
 		}
 		return nil

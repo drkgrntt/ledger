@@ -149,20 +149,7 @@ func (s *Service) RoleIn(ctx context.Context, userID, orgID uuid.UUID) (string, 
 
 // SwitchOrg points a session at another org the session's user belongs to.
 func (s *Service) SwitchOrg(ctx context.Context, sessionID, userID, orgID uuid.UUID) error {
-	res, err := s.db.ExecContext(ctx, `
-		UPDATE sessions SET org_id = $3, updated_at = now()
-		WHERE id = $1 AND user_id = $2
-		  AND EXISTS (SELECT 1 FROM memberships WHERE user_id = $2 AND org_id = $3)`, sessionID, userID, orgID)
-	if err != nil {
-		return fmt.Errorf("switch org: %w", err)
-	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		if err == nil {
-			err = ErrNotMember
-		}
-		return err
-	}
-	return nil
+	return sessions.Switch(ctx, s.db, sessionID, userID, orgID)
 }
 
 // OldestOwner is the org's longest-standing owner. An API token whose maker is
@@ -186,4 +173,32 @@ func (s *Service) OrgIDs(ctx context.Context) ([]uuid.UUID, error) {
 		return nil
 	})
 	return out, err
+}
+
+// eachOrg runs fn once per org. Work that spans orgs goes through here, so each
+// statement still names one org (tenancy rule 9).
+func (s *Service) eachOrg(ctx context.Context, fn func(org uuid.UUID) error) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM orgs ORDER BY created_at, id`)
+	if err != nil {
+		return err
+	}
+	var orgs []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		orgs = append(orgs, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, org := range orgs {
+		if err := fn(org); err != nil {
+			return err
+		}
+	}
+	return nil
 }
