@@ -4,6 +4,9 @@ package deps
 import (
 	"database/sql"
 	"github.com/drkgrntt/appkit/account"
+	"github.com/drkgrntt/appkit/oauth"
+	"github.com/google/uuid"
+	"ledger/internal/demo"
 	"log/slog"
 	"os"
 	"time"
@@ -33,14 +36,24 @@ type Deps struct {
 	TurnstileSiteKey string
 	Desk             *desk.Link // nil hides the Feedback link
 	// Tasks sends account email after the response has gone.
-	Tasks   *account.Tasks
+	Tasks *account.Tasks
+	// OAuth keeps the connections made by signing in from an MCP client.
+	OAuth   oauth.Store
 	BaseURL string // for links in email
 }
+
+// connections is sign-in for MCP clients. The demo account and org never
+// connect one.
+var connections = oauth.New(oauth.Options{
+	Name: "ledger", Orgs: true,
+	BlockedUsers: []uuid.UUID{demo.UserID},
+	BlockedOrgs:  []uuid.UUID{demo.OrgID},
+})
 
 // New wires the standard dependencies with the real clock.
 func New(db *sql.DB, secureCookies bool) Deps {
 	return Deps{
-		DB:               db,
+		DB: db, OAuth: connections,
 		Auth:             auth.New(db),
 		Settings:         settings.New(db),
 		Now:              time.Now,

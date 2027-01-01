@@ -34,7 +34,12 @@ func (s *Service) CreateSession(ctx context.Context, userID, orgID uuid.UUID, no
 // FindSession accepts the current token or, briefly after a rotation, the
 // previous one.
 func (s *Service) FindSession(ctx context.Context, token string, now time.Time) (Session, error) {
-	return sessions.Find(ctx, s.db, token, now)
+	return s.FindSessionWith(ctx, s.db, token, now)
+}
+
+// FindSessionWith is FindSession using q, which may be a transaction.
+func (s *Service) FindSessionWith(ctx context.Context, q session.Querier, token string, now time.Time) (Session, error) {
+	return sessions.Find(ctx, q, token, now)
 }
 
 // RotateSession swaps in a new token and extends the session. rotated is false,

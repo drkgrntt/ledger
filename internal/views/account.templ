@@ -26,7 +26,7 @@ templ Account(d AccountData) {
 		} else {
 			<h2>Change password</h2>
 			<div class="form">
-				<p class="muted">Changing it signs you out of your other browsers. API tokens keep working.</p>
+				<p class="muted">Changing it signs you out of your other browsers and disconnects connected apps. API tokens keep working.</p>
 				@ErrorMessage(d.Error)
 				if d.Message != "" {
 					<p role="status">{ d.Message }</p>

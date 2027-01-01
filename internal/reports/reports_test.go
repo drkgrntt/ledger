@@ -238,8 +238,10 @@ func TestExportCoversTheSchema(t *testing.T) {
 	for _, table := range reports.ExportTables {
 		exported[table.Name] = table.Columns
 	}
+	// Sign-ins are not the org's books: sessions, and apps connected over MCP.
 	rows, err := db.Query(`SELECT table_name, column_name FROM information_schema.columns
-		WHERE table_schema = 'public' AND table_name NOT IN ('sessions', 'goose_db_version')`)
+		WHERE table_schema = 'public' AND table_name NOT IN ('sessions', 'goose_db_version',
+			'oauth_clients', 'oauth_grants', 'oauth_tokens')`)
 	if err != nil {
 		t.Fatal(err)
 	}

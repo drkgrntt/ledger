@@ -21,9 +21,13 @@ import (
 func init() {
 	Register(func(app fiber.Router, d Deps) {
 		var invites *invite.Invites
+		connected := mountOAuth(app, d)
 		page := func(c *fiber.Ctx, data views.SettingsData, inviteError, inviteMessage string) (err error) {
 			data.Demo = middleware.OrgID(c) == demo.OrgID
 			if data.Invites, err = invites.Section(c, inviteError, inviteMessage); err != nil {
+				return err
+			}
+			if data.Connected, err = connected.Section(c); err != nil {
 				return err
 			}
 			return Render(c, views.Settings(data))

@@ -16,6 +16,8 @@ type SettingsData struct {
 	Demo           bool
 	// Invites is the owner's invite section, nil when they cannot invite.
 	Invites templ.Component
+	// Connected lists the apps connected by signing in, nil when they can't be.
+	Connected templ.Component
 }
 
 // currentOrgName is the name of the org the session is working in.
@@ -71,6 +73,9 @@ templ Settings(d SettingsData) {
 		}
 		if d.Invites != nil {
 			@d.Invites
+		}
+		if d.Connected != nil {
+			@d.Connected
 		}
 		@ui.ThemePicker()
 		<h2>Session</h2>

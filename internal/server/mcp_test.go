@@ -416,8 +416,12 @@ func TestMCPAuth(t *testing.T) {
 			t.Fatalf("guess: %d", got)
 		}
 	}
-	if got := post("/mcp", ok, "", "9.9.9.9"); got != 429 {
+	if got := post("/mcp", "Bearer ledger_guess", "", "9.9.9.9"); got != 429 {
 		t.Errorf("limited: %d", got)
+	}
+	// Clients share addresses, so a good token is still served.
+	if got := post("/mcp", ok, "", "9.9.9.9"); got != 200 {
+		t.Errorf("good token from a limited address: %d", got)
 	}
 	if got := post("/mcp", ok, "", "8.8.8.8"); got != 200 {
 		t.Errorf("other client: %d", got)

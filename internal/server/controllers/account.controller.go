@@ -1,6 +1,8 @@
 package controllers
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -34,17 +36,18 @@ func init() {
 		// Forgot password, change email and sign out everywhere.
 		account.Mount(app, account.Config{
 			DB: d.DB, Mail: d.Mail, Now: d.Now, BaseURL: d.BaseURL, App: "ledger", Tasks: d.Tasks,
-			Blocked:     []uuid.UUID{demo.UserID},
-			EndSessions: d.Auth.EndSessions,
-			OnReset:     d.Auth.EndSessions,
-			ResetNote:   "Your API tokens still work. Ask an owner to review them on the Tokens page.",
-			SignedIn: func(c *fiber.Ctx) (uuid.UUID, error) {
-				s, err := d.Auth.FindSession(c.UserContext(), c.Cookies(middleware.CookieName), d.Now())
-				if errors.Is(err, auth.ErrNoSession) {
-					return uuid.Nil, nil
+			Blocked: []uuid.UUID{demo.UserID},
+			// Signing out everywhere disconnects apps too. A new password does
+			// that by a trigger.
+			EndSessions: func(ctx context.Context, tx *sql.Tx, userID uuid.UUID) error {
+				if err := d.Auth.EndSessions(ctx, tx, userID); err != nil {
+					return err
 				}
-				return s.UserID, err
+				return d.OAuth.RevokeUser(ctx, tx, userID)
 			},
+			OnReset:      d.Auth.EndSessions,
+			ResetNote:    "Your API tokens still work. Ask an owner to review them on the Tokens page.",
+			SignedIn:     signedIn(d),
 			UserID:       middleware.UserID,
 			ClearSession: func(c *fiber.Ctx) { middleware.ClearSessionCookie(c, d.SecureCookies) },
 			Page: func(c *fiber.Ctx, title string, body templ.Component) error {

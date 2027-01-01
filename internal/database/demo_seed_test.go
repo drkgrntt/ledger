@@ -41,9 +41,9 @@ func TestDemoSeedResetsOnlyTheDemoAccount(t *testing.T) {
 	}
 
 	// Every table holding this kind of data, apart from the ones left empty. The
-	// demo org cannot invite, so it has no invites.
+	// demo org cannot invite or connect apps.
 	rows, err := db.Query(`SELECT table_name FROM information_schema.columns
-		WHERE table_schema = 'public' AND column_name = 'org_id' AND table_name NOT IN ('memberships', 'sessions', 'api_tokens', 'invites', 'receipts', 'recurring_runs')`)
+		WHERE table_schema = 'public' AND column_name = 'org_id' AND table_name NOT IN ('memberships', 'sessions', 'api_tokens', 'invites', 'oauth_grants', 'oauth_tokens', 'receipts', 'recurring_runs')`)
 	if err != nil {
 		t.Fatal(err)
 	}

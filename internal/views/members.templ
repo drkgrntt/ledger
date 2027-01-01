@@ -69,7 +69,7 @@ templ Members(d MembersData) {
 templ MemberRemoveConfirm(id uuid.UUID, email string) {
 	@Layout("Remove member", "/settings") {
 		@PageHeader("Remove member")
-		<p>Remove { email } from this org? They lose access to its records on their next request. Their account stays, and so do any other orgs they are in. The API tokens they made in this org are revoked, and a timer they left running here is stopped.</p>
+		<p>Remove { email } from this org? They lose access to its records on their next request. Their account stays, and so do any other orgs they are in. The apps they connected to this org are disconnected, the API tokens they made in it are revoked, and a timer they left running here is stopped.</p>
 		<p>Tokens made before makers were recorded show "unknown" on the tokens page. Removing a person does not revoke those: check the list and revoke any you are unsure of manually.</p>
 		<form method="post" action={ templ.SafeURL("/settings/members/" + id.String() + "/remove") } class="actions">
 			<button type="submit" class="button-danger">Remove</button>

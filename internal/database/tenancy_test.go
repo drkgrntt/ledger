@@ -14,8 +14,8 @@ import (
 // Every table is owned by an org or is on the short global list. There is no
 // third kind. A new table must be added to one of these lists on purpose.
 var (
-	ownedTables  = []string{"clients", "projects", "invoices", "invoice_lines", "time_entries", "payments", "categories", "vendors", "recurring_rules", "expenses", "receipts", "recurring_runs", "trips", "mileage_rates", "other_income", "business_settings", "api_tokens", "sessions", "invites"}
-	globalTables = []string{"users", "orgs", "memberships", "goose_db_version"}
+	ownedTables  = []string{"clients", "projects", "invoices", "invoice_lines", "time_entries", "payments", "categories", "vendors", "recurring_rules", "expenses", "receipts", "recurring_runs", "trips", "mileage_rates", "other_income", "business_settings", "api_tokens", "sessions", "invites", "oauth_grants", "oauth_tokens"}
+	globalTables = []string{"users", "orgs", "memberships", "goose_db_version", "oauth_clients"}
 )
 
 var firstIndexColumn = regexp.MustCompile(`USING \w+ \(([^,)]+)`)
@@ -123,7 +123,7 @@ func TestTenancyCheckCanFail(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	problems, err := tenancyProblems(db, []string{"sloppy", "tidy", "missing"}, append(slices.Clone(globalTables), "clients", "projects", "invoices", "invoice_lines", "time_entries", "payments", "categories", "vendors", "recurring_rules", "expenses", "receipts", "recurring_runs", "trips", "mileage_rates", "other_income", "business_settings", "api_tokens", "sessions", "invites"))
+	problems, err := tenancyProblems(db, []string{"sloppy", "tidy", "missing"}, append(slices.Clone(globalTables), "clients", "projects", "invoices", "invoice_lines", "time_entries", "payments", "categories", "vendors", "recurring_rules", "expenses", "receipts", "recurring_runs", "trips", "mileage_rates", "other_income", "business_settings", "api_tokens", "sessions", "invites", "oauth_grants", "oauth_tokens"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -181,6 +181,11 @@ func unprotected(t *testing.T, app *fiber.App) (bad []string, checked int) {
 		case "/forgot-password", "/reset-password", "/confirm-email", "/account-link.js", "/accept-invite":
 			continue
 		}
+		switch r.Path { // signing in from an MCP client, which oauth_test.go checks
+		case "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp",
+			"/.well-known/oauth-authorization-server", "/oauth/authorize", "/oauth/token", "/oauth/register":
+			continue
+		}
 		path := param.ReplaceAllString(r.Path, "dummy")
 		res, _ := do(t, app, r.Method, path, opts{})
 		redirect := res.StatusCode >= 300 && res.StatusCode < 400 && res.Header.Get("Location") == "/login"

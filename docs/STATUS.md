@@ -7,6 +7,10 @@ notes go in `docs/PRIVATE.md` (gitignored).
 
 Built and deployed. Moving off FreshBooks is in progress.
 
+## OAuth sign-in for MCP connectors (not committed, not deployed, migration 00011)
+
+Claude and ChatGPT can connect by signing in, through appkit's `oauth` package. Needs appkit v0.9.0 in `go.mod`, which is not tagged yet, so it does not build without a `go.work` until then. Not tried with a real Claude or ChatGPT client.
+
 ## Organization section (2026-12-31, not committed, not deployed, no migration)
 
 Settings has an owner-only Organization section: rename the org (`POST /settings/organization`, org from the session, demo org refused) and the Members link (`/settings/members`). The business name on invoice emails and PDFs is a separate setting (`business_settings.name`) and does not change.
