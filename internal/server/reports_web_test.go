@@ -10,13 +10,15 @@ func TestReportPages(t *testing.T) {
 	seedInTestOrg(t, d)
 	res, _ := do(t, app, "POST", "/login", opts{form: addUser(t, d)})
 	cookie := cookieFrom(res).Value
+	// The business's day, not the database's: they differ each evening, and at
+	// year end put these rows in a year the reports don't show.
 	if _, err := d.DB.Exec(`
 		INSERT INTO clients (id, name, default_rate_cents) VALUES ('00000000-0000-0000-0000-0000000000c1', 'Acme', 10000);
 		INSERT INTO invoices (id, client_id, number, status, issued_on, due_on, total_cents)
-			VALUES ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', 'A1', 'sent', CURRENT_DATE, CURRENT_DATE - 40, 123456);
-		INSERT INTO payments (invoice_id, amount_cents, paid_on) VALUES ('00000000-0000-0000-0000-0000000000a1', 3456, CURRENT_DATE);
-		INSERT INTO expenses (spent_on, amount_cents) VALUES (CURRENT_DATE, -500);
-		INSERT INTO time_entries (client_id, work_date, duration_seconds) VALUES ('00000000-0000-0000-0000-0000000000c1', CURRENT_DATE, 5400)`); err != nil {
+			VALUES ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', 'A1', 'sent', (now() AT TIME ZONE 'America/Chicago')::date, (now() AT TIME ZONE 'America/Chicago')::date - 40, 123456);
+		INSERT INTO payments (invoice_id, amount_cents, paid_on) VALUES ('00000000-0000-0000-0000-0000000000a1', 3456, (now() AT TIME ZONE 'America/Chicago')::date);
+		INSERT INTO expenses (spent_on, amount_cents) VALUES ((now() AT TIME ZONE 'America/Chicago')::date, -500);
+		INSERT INTO time_entries (client_id, work_date, duration_seconds) VALUES ('00000000-0000-0000-0000-0000000000c1', (now() AT TIME ZONE 'America/Chicago')::date, 5400)`); err != nil {
 		t.Fatal(err)
 	}
 
