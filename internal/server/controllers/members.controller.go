@@ -7,6 +7,7 @@ import (
 
 	"ledger/internal/apperr"
 	"ledger/internal/auth"
+	"ledger/internal/demo"
 	"ledger/internal/server/middleware"
 	"ledger/internal/views"
 )
@@ -35,6 +36,7 @@ func init() {
 			return Render(c, views.Members(views.MembersData{
 				Members: members, Me: middleware.UserID(c), OrgID: middleware.OrgID(c), Error: errMsg,
 				Location: loc,
+				Invites:  d.Mail != nil && middleware.OrgID(c) != demo.OrgID,
 			}))
 		}
 

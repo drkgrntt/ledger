@@ -17,6 +17,8 @@ type MembersData struct {
 	Error   string
 
 	Location *time.Location
+	// Invites is set when people can be invited from Settings.
+	Invites bool
 }
 
 func joined(t time.Time, loc *time.Location) string { return t.In(loc).Format("2006-01-02") }
@@ -54,7 +56,10 @@ templ Members(d MembersData) {
 			</tbody>
 		}
 		<h2>Add a member</h2>
-		<p>Members are added on the server, not here. For a new account (it asks for a password), run:</p>
+		if d.Invites {
+			<p>An owner can invite someone by email from <a href="/settings">Settings</a>.</p>
+		}
+		<p>They can also be added on the server. For a new account (it asks for a password), run:</p>
 		<pre><code>docker compose run --rm --entrypoint ./createuser web -email person@example.com -org { d.OrgID.String() } -role member</code></pre>
 		<p>For someone who already has an account, add <code>-join</code> (no password is asked).</p>
 		<p>To change or remove yourself, use the command line as well.</p>

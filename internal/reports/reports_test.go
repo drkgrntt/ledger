@@ -230,7 +230,10 @@ func TestExportCoversTheSchema(t *testing.T) {
 	excluded := []string{"users.password_hash", "api_tokens.token_hash", "receipts.bytes",
 		// A forgot password or change email link that is still waiting.
 		"users.reset_token_hash", "users.reset_expires_at", "users.new_email",
-		"users.email_token_hash", "users.email_expires_at"}
+		"users.email_token_hash", "users.email_expires_at",
+		// An invite not yet accepted, which is gone within days.
+		"invites.id", "invites.email", "invites.token_hash", "invites.invited_by_user_id",
+		"invites.expires_at", "invites.created_at"}
 	exported := map[string][]string{}
 	for _, table := range reports.ExportTables {
 		exported[table.Name] = table.Columns

@@ -128,3 +128,11 @@ creates any recurring expenses that came due since the backup.
 ## Request access (optional)
 
 Set `ACCESS_FORM_URL` to the forms service and `TURNSTILE_SITE_KEY` to its public Turnstile site key. If the service checks for a human and the key is unset, every request is refused.
+
+## Member limit
+
+An owner can invite people until the org has 5, counting pending invites (needs email set up). To raise one org's limit, run this against the app's database:
+
+```sql
+UPDATE orgs SET member_limit = 10 WHERE id = '<org id>';
+```

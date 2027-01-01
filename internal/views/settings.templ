@@ -14,6 +14,8 @@ import (
 type SettingsData struct {
 	OrgName, Error string
 	Demo           bool
+	// Invites is the owner's invite section, nil when they cannot invite.
+	Invites templ.Component
 }
 
 // currentOrgName is the name of the org the session is working in.
@@ -66,6 +68,9 @@ templ Settings(d SettingsData) {
 		</ul>
 		if orgctx.IsOwner(ctx) {
 			@organization(d)
+		}
+		if d.Invites != nil {
+			@d.Invites
 		}
 		@ui.ThemePicker()
 		<h2>Session</h2>

@@ -177,8 +177,8 @@ func unprotected(t *testing.T, app *fiber.App) (bad []string, checked int) {
 		if r.Path == "/login" || r.Path == "/health" || r.Path == "/request-access" || strings.HasPrefix(r.Path, "/static/") {
 			continue
 		}
-		switch r.Path { // forgot password and the emailed links are used signed out
-		case "/forgot-password", "/reset-password", "/confirm-email", "/account-link.js":
+		switch r.Path { // forgot password, the emailed links and invites are used signed out
+		case "/forgot-password", "/reset-password", "/confirm-email", "/account-link.js", "/accept-invite":
 			continue
 		}
 		path := param.ReplaceAllString(r.Path, "dummy")

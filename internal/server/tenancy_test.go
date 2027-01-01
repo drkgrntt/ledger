@@ -330,6 +330,7 @@ func casesFor(t, m orgData) []routeCase {
 // Routes whose parameter is not a record id, with the test that covers them.
 var coveredElsewhere = map[string]string{
 	"GET /settings/export/tables/:table": "TestExportsHoldOnlyTheOrgsRows",
+	"POST /settings/invites/:id/revoke":  "TestAnotherOrgCannotRevokeAnInvite",
 }
 
 func TestOneOrgCannotReachAnothersRecordsByID(t *testing.T) {

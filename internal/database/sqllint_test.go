@@ -12,7 +12,7 @@ import (
 // what this app owns.
 
 var rules = sqllint.Rules{
-	Tables: []string{"clients", "projects", "invoices", "invoice_lines", "time_entries", "payments", "categories", "vendors", "recurring_rules", "expenses", "receipts", "recurring_runs", "trips", "mileage_rates", "other_income", "business_settings", "api_tokens", "sessions"},
+	Tables: []string{"clients", "projects", "invoices", "invoice_lines", "time_entries", "payments", "categories", "vendors", "recurring_rules", "expenses", "receipts", "recurring_runs", "trips", "mileage_rates", "other_income", "business_settings", "api_tokens", "sessions", "invites"},
 	// A quoted table name put in at run time.
 	Dynamic: regexp.MustCompile(`(?i)\bFROM\s+"`),
 }
